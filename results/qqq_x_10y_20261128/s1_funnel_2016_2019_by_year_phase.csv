@@ -1,0 +1,12 @@
+year,phase,signal_days,upper_bound_reaches_10,meets_10,status_meets_10,status_below_10_observed,status_missing_pages,status_missing_labels
+2016,NARROW,6,2,0,0,0,6,0
+2017,NARROW,53,9,0,0,0,53,0
+2017,OTHER,30,10,0,0,0,30,0
+2018,DRAWDOWN,33,10,0,0,0,33,0
+2018,NARROW,4,1,0,0,0,4,0
+2018,OTHER,33,5,0,0,0,33,0
+2018,REBOUND,11,3,0,0,0,11,0
+2019,DRAWDOWN,19,6,0,0,0,19,0
+2019,NARROW,16,3,0,0,0,16,0
+2019,OTHER,30,8,0,0,0,30,0
+2019,REBOUND,14,4,0,0,0,14,0

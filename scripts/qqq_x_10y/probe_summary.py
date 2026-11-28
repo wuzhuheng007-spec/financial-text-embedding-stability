@@ -111,17 +111,41 @@ def na(x, nd=4):
     return "NA" if x is None else round(x, nd) if isinstance(x, float) else x
 
 
-def summarise(units: list[dict], out: Path, ust: dict) -> tuple[list[dict], dict, dict]:
-    by_month = defaultdict(dict)
-    sets = {}
+def pair_key(u: dict) -> str:
+    """The pair a unit belongs to: its slice (S1: one ET hour of one day), a calibration hour, or (probe plan) its month."""
+    if u.get("slice_id"):
+        return u["slice_id"]
+    if "hour_et" in u:
+        return f"cal:{u['day']}:{u['hour_et']:02d}"
+    return u["month"]
+
+
+def pairs_of(units: list[dict], ust: dict) -> dict:
+    """{pair key: {query_id: (unit, status)}}; two units of one query in one pair is a plan error, never overwritten."""
+    by = defaultdict(dict)
     for u in units:
-        st = ust.get(u["unit_id"], ("NOT_RUN", 0, None))[0]
-        sets[u["unit_id"]] = unit_sets(read_pages(out, u["unit_id"]), u["since_time"], u["until_time"]) if st in ("COMPLETE", "TRUNCATED") else None
-        by_month[u["month"]][u["query_id"]] = (u, st)
+        k = pair_key(u)
+        if u["query_id"] in by[k]:
+            raise ValueError(f"two {u['query_id']} units in pair {k}")
+        by[k][u["query_id"]] = (u, ust.get(u["unit_id"], ("NOT_RUN", 0, None))[0])
+    return by
+
+
+def load_sets(units, out, ust):
+    return {u["unit_id"]: unit_sets(read_pages(out, u["unit_id"]), u["since_time"], u["until_time"])
+            if ust.get(u["unit_id"], ("NOT_RUN",))[0] in ("COMPLETE", "TRUNCATED") else None for u in units}
+
+
+def summarise(units: list[dict], out: Path, ust: dict, sets: dict | None = None) -> tuple[list[dict], dict, dict]:
+    """One row per pair (probe plan: per month), then a by-year table over the rows."""
+    sets = sets if sets is not None else load_sets(units, out, ust)
+    by_pair = pairs_of(units, ust)
     rows = []
-    for m in sorted(by_month):
-        (cu, cs), (bu, bs) = by_month[m].get("Q_CASH", (None, None)), by_month[m].get("Q_BARE", (None, None))
-        row = {"month": m, "day": (cu or bu)["day"], "cash_status": cs, "bare_status": bs}
+    for m in sorted(by_pair):
+        (cu, cs), (bu, bs) = by_pair[m].get("Q_CASH", (None, None)), by_pair[m].get("Q_BARE", (None, None))
+        row = {"month": (cu or bu)["month"], "day": (cu or bu)["day"], "cash_status": cs, "bare_status": bs}
+        if (cu or bu).get("slice_id"):
+            row = {"slice_id": m, "hour_et": (cu or bu)["hour_et"], "session": (cu or bu)["session"], **row}
         for lev in LEVELS:
             c = sets.get(cu["unit_id"]) if cu else None; b = sets.get(bu["unit_id"]) if bu else None
             r = compare(c and c[lev], b and b[lev], cs, bs)
@@ -161,9 +185,67 @@ def summarise(units: list[dict], out: Path, ust: dict) -> tuple[list[dict], dict
     return rows, by_year, sets
 
 
+AGG_KEYS = {"day": lambda u: u["day"], "month": lambda u: u["month"], "year": lambda u: u["month"][:4]}
+
+
+def aggregate(units: list[dict], sets: dict, ust: dict, by: str = "month") -> dict:
+    """S1: pair the two queries inside each slice first, then pool the slices of a trading day, month or year.
+    Comparison counts (cash-only, bare-only, both, union, authors) come from PAIRED_COMPLETE slices only; slices where
+    both ran and one is TRUNCATED add to main_union_incl_lower_bound only; HALF_MISSING slices add nothing to the
+    comparison. Each query's own coverage (bare_solo_*, cash_solo_*) counts its COMPLETE units whatever the other did.
+    Ids are pooled as sets, so a post seen in two slices or by both queries counts once."""
+    groups = defaultdict(list)
+    for k, q in pairs_of(units, ust).items():
+        groups[AGG_KEYS[by](next(iter(q.values()))[0])].append(q)
+    ok = ("COMPLETE", "TRUNCATED")
+    res = {}
+    for g, qs in sorted(groups.items()):
+        r = {"planned_slices": len(qs), "paired_complete": 0, "paired_lower_bound": 0, "half_missing": 0}
+        for t in ("bare", "cash"):
+            r.update({f"{t}_complete": 0, f"{t}_truncated": 0, f"{t}_failed_or_uncertain": 0, f"{t}_not_run": 0, f"{t}_zero_main": 0})
+        C_, B_, LB, solo = {}, {}, {}, {"bare": {}, "cash": {}}
+        for q in qs:
+            (cu, cs), (bu, bs) = q.get("Q_CASH", (None, None)), q.get("Q_BARE", (None, None))
+            for uu, ss, t in ((cu, cs, "cash"), (bu, bs, "bare")):
+                if ss == "COMPLETE":
+                    r[f"{t}_complete"] += 1; m = sets[uu["unit_id"]]["MAIN"]; solo[t].update(m); r[f"{t}_zero_main"] += not m
+                elif ss == "TRUNCATED":
+                    r[f"{t}_truncated"] += 1
+                elif ss in (None, "NOT_RUN", "OPEN"):
+                    r[f"{t}_not_run"] += 1
+                else:
+                    r[f"{t}_failed_or_uncertain"] += 1
+            if cs == bs == "COMPLETE":
+                r["paired_complete"] += 1; C_.update(sets[cu["unit_id"]]["MAIN"]); B_.update(sets[bu["unit_id"]]["MAIN"])
+            elif cs in ok and bs in ok:
+                r["paired_lower_bound"] += 1; LB.update(sets[cu["unit_id"]]["MAIN"]); LB.update(sets[bu["unit_id"]]["MAIN"])
+            else:
+                r["half_missing"] += 1
+        a, b = set(C_), set(B_); u = a | b
+        have = r["paired_complete"] > 0
+        nau, nmiss = authors({i: {**B_, **C_}[i] for i in u})
+        bo = [B_[i] for i in b - a]
+        bc = sum(1 for t in bo if C.CASHTAG_QQQ.search(t.get("text") or ""))
+        r.update({"pairing": "PAIRED_COMPLETE" if r["paired_complete"] == len(qs) else "PARTIAL" if have or r["paired_lower_bound"] else "NONE_PAIRED",
+                  "main_cash_only": len(a - b) if have else None, "main_bare_only": len(b - a) if have else None,
+                  "main_both": len(a & b) if have else None, "main_union": len(u) if have else None,
+                  "main_bare_only_share": (len(b - a) / len(u)) if have and u else None,
+                  "main_bare_only_text_has_cashtag": bc if have else None, "main_bare_only_bare_word_only": (len(bo) - bc) if have else None,
+                  "main_union_authors": nau if have else None, "main_union_missing_author": nmiss if have else None,
+                  "main_union_incl_lower_bound": len(u | set(LB)) if have or LB else None})
+        for t in ("bare", "cash"):
+            ua, um = authors(solo[t])
+            r.update({f"{t}_solo_main": len(solo[t]) if r[f"{t}_complete"] else None, f"{t}_solo_authors": ua if r[f"{t}_complete"] else None,
+                      f"{t}_solo_missing_author": um if r[f"{t}_complete"] else None})
+        res[g] = r
+    return res
+
+
 def blind_sheet(units, sets, ust):
     """Bare-only MAIN posts by era, mixed with the same number of posts found by both queries as controls, shuffled by a
-    fixed hash; the sheet shows only an item number and the text."""
+    fixed hash; the sheet shows only an item number and the text. Probe plan only (one pair per month)."""
+    if any(u.get("slice_id") for u in units):
+        raise ValueError("blind_sheet pairs by month: probe plan only")
     pool = defaultdict(lambda: {"bare_only": [], "both": []})
     by_m = defaultdict(dict)
     for u in units:

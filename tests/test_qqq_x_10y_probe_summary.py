@@ -47,6 +47,86 @@ def test_authors_count_only_non_empty_ids():
     assert (r["union_authors"], r["union_missing_author"]) == (1, 2)
 
 
+def _s1_units(days, hours):
+    us = []
+    for d, day in enumerate(days):
+        for h in hours:
+            s = S0 + d * 86400 + h * 3600
+            for q in ("Q_BARE", "Q_CASH"):
+                us.append({"unit_id": f"s1:{day}:{h:02d}:{q}", "slice_id": f"{day}:{h:02d}", "month": day[:7], "day": day,
+                           "hour_et": h, "session": "REGULAR", "query_id": q, "since_time": s, "until_time": s + 3600})
+    return us
+
+
+def _post(i, s, author="a1", text="$QQQ looks weak"):
+    t = datetime.fromtimestamp(s + 600, timezone.utc).strftime("%a %b %d %H:%M:%S +0000 %Y")
+    return {"id": i, "createdAt": t, "text": text, "lang": "en", "isReply": False, **({"author": {"id": author}} if author is not None else {})}
+
+
+def _write(tmp_path, unit_id, tweets):
+    (tmp_path / "pages").mkdir(exist_ok=True)
+    with gzip.open(tmp_path / "pages" / f"{unit_id.replace(':', '_')}_01.json.gz", "wt", encoding="utf-8") as f:
+        json.dump({"tweets": tweets, "has_next_page": False, "next_cursor": None}, f)
+
+
+def test_s1_month_pools_every_slice_4_days_x_6_hours(tmp_path):
+    days = ["2020-03-02", "2020-03-03", "2020-03-04", "2020-03-05"]
+    us = _s1_units(days, range(10, 16))
+    ust = {}
+    for u in us:                                   # one distinct post per hour, returned by both queries
+        _write(tmp_path, u["unit_id"], [_post(f"p-{u['slice_id']}", u["since_time"], author=f"a-{u['slice_id']}")])
+        ust[u["unit_id"]] = ("COMPLETE", 1, "END_OF_RESULTS")
+    sets = S.load_sets(us, tmp_path, ust)
+    m = S.aggregate(us, sets, ust, "month")["2020-03"]
+    assert (m["main_union"], m["main_both"], m["main_bare_only"], m["main_cash_only"]) == (24, 24, 0, 0)
+    assert m["planned_slices"] == 24 and m["paired_complete"] == 24 and m["pairing"] == "PAIRED_COMPLETE" and m["main_union_authors"] == 24
+    d = S.aggregate(us, sets, ust, "day")
+    assert len(d) == 4 and all(r["main_union"] == 6 for r in d.values())
+    rows, _, _ = S.summarise(us, tmp_path, ust, sets)
+    assert len(rows) == 24 and all(r["pairing"] == "PAIRED_COMPLETE" and r["main_union"] == 1 for r in rows)
+
+
+def test_s1_duplicates_half_missing_truncated_missing_author_and_zero_results(tmp_path):
+    us = _s1_units(["2020-03-02"], range(10, 15))
+    by = {(u["hour_et"], u["query_id"]): u for u in us}
+    s = lambda h: by[(h, "Q_BARE")]["since_time"]
+    ust = {}
+    # h10: the same post from both queries plus one bare-only post that holds only the bare word
+    _write(tmp_path, by[(10, "Q_BARE")]["unit_id"], [_post("x", s(10)), _post("y", s(10), author="b", text="QQQ calls")])
+    _write(tmp_path, by[(10, "Q_CASH")]["unit_id"], [_post("x", s(10))])
+    # h11: bare complete, cash failed (half missing)
+    _write(tmp_path, by[(11, "Q_BARE")]["unit_id"], [_post("z", s(11), author="c")])
+    # h12: cash truncated (lower bound only)
+    _write(tmp_path, by[(12, "Q_BARE")]["unit_id"], [_post("w", s(12), author="d")])
+    _write(tmp_path, by[(12, "Q_CASH")]["unit_id"], [_post("v", s(12), author="e")])
+    # h13: posts without an author id;  h14: both queries return nothing
+    _write(tmp_path, by[(13, "Q_BARE")]["unit_id"], [_post("n1", s(13), author=None), _post("n2", s(13), author="")])
+    _write(tmp_path, by[(13, "Q_CASH")]["unit_id"], [])
+    _write(tmp_path, by[(14, "Q_BARE")]["unit_id"], []); _write(tmp_path, by[(14, "Q_CASH")]["unit_id"], [])
+    for u in us:
+        ust[u["unit_id"]] = ("COMPLETE", 1, None)
+    ust[by[(11, "Q_CASH")]["unit_id"]] = ("FAILED", 1, "HTTP_503_NOT_CHARGED")
+    ust[by[(12, "Q_CASH")]["unit_id"]] = ("TRUNCATED", 10, "PAGE_LIMIT_10")
+    sets = S.load_sets(us, tmp_path, ust)
+    m = S.aggregate(us, sets, ust, "month")["2020-03"]
+    assert (m["paired_complete"], m["paired_lower_bound"], m["half_missing"], m["pairing"]) == (3, 1, 1, "PARTIAL")
+    assert (m["main_both"], m["main_bare_only"], m["main_cash_only"], m["main_union"]) == (1, 3, 0, 4)   # x; y n1 n2
+    assert m["main_bare_only_bare_word_only"] == 1 and m["main_bare_only_text_has_cashtag"] == 2
+    assert (m["main_union_authors"], m["main_union_missing_author"]) == (2, 2)                           # a1, b; n1 n2
+    assert m["main_union_incl_lower_bound"] == 6                                                           # + w, v
+    assert m["bare_solo_main"] == 6 and m["cash_solo_main"] == 1 and m["cash_failed_or_uncertain"] == 1 and m["cash_truncated"] == 1
+    assert m["bare_zero_main"] == 1 and m["cash_zero_main"] == 2
+    none = S.aggregate(us[:2], sets, {us[0]["unit_id"]: ("NOT_RUN", 0, None)}, "month")["2020-03"]
+    assert none["pairing"] == "NONE_PAIRED" and none["main_union"] is None and none["main_bare_only_share"] is None
+
+
+def test_two_units_of_one_query_in_a_pair_is_refused():
+    u = _s1_units(["2020-03-02"], [10])
+    import pytest
+    with pytest.raises(ValueError):
+        S.pairs_of(u + [dict(u[0])], {})
+
+
 def test_summary_reads_only_existing_gzip_pages(tmp_path):
     (tmp_path / "pages").mkdir()
     units = [{"unit_id": "2020-03:Q_CASH", "month": "2020-03", "day": "2020-03-02", "query_id": "Q_CASH", "since_time": S0, "until_time": E0},

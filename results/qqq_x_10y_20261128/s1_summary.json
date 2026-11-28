@@ -1,0 +1,70 @@
+{
+ "protocol": "qqq-x-10y-s1-summary-v1",
+ "plan_units": 5760,
+ "units_by_query": {
+  "Q_BARE": {
+   "COMPLETE": 1011,
+   "TRUNCATED": 1,
+   "OPEN": 1,
+   "NOT_RUN": 1867
+  },
+  "Q_CASH": {
+   "NOT_RUN": 2880
+  }
+ },
+ "ledger_requests": 2701,
+ "ledger_credits": 348660,
+ "ledger_usd": 3.4866,
+ "reserved_open": 1,
+ "non_ok_requests": 0,
+ "remaining_estimate_credits": 1531044,
+ "remaining_estimate_requests": 11867,
+ "funnel_2016_12_2019_12": {
+  "planned_sample_days": 148,
+  "planned_hours": 888,
+  "paired_complete_hours": 0,
+  "bare_complete_hours": 327,
+  "cash_complete_hours": 0,
+  "truncated_hours": 0,
+  "dedup_main_posts": 1765,
+  "known_authors": 536,
+  "posts_missing_author": 0,
+  "posts_labelled": 0,
+  "signal_days_touched": 249,
+  "signal_days_upper_bound_reaches_10": 61,
+  "signal_days_by_status": {
+   "MEETS_10": 0,
+   "BELOW_10_OBSERVED": 0,
+   "MISSING_PAGES": 249,
+   "MISSING_LABELS": 0
+  },
+  "trading_days_in_range": 775
+ },
+ "design_signal_windows_2016_12_2026_11": {
+  "signal_windows": 2511,
+  "windows_with_non_trading_hours": 548,
+  "early_close_signal_days": 21,
+  "hours_by_part": {
+   "AFTER_PREV_CLOSE": 20148.0,
+   "NON_TRADING_DAY": 27312.0,
+   "PRE_OPEN": 23854.5,
+   "REGULAR": 16258.5
+  },
+  "share_not_samplable": 0.3119
+ },
+ "worked_case": {
+  "created_utc_minute": "2017-01-14T04:01Z",
+  "et_local_minute": "2017-01-13 23:01 EST",
+  "et_weekday": "Fri",
+  "et_date_is_trading_day": true,
+  "close_that_day_et": "16:00",
+  "part": "AFTER_PREV_CLOSE",
+  "signal_day": "2017-01-17",
+  "slice": "2017-01-13 23:00-24:00 ET",
+  "entry": "2017-01-18 regular open (t+1)",
+  "exit_h10": "2017-01-31 close (t+10)",
+  "outcome_h10_direction": "up",
+  "split": "DEV"
+ },
+ "labels_supplied": 0
+}

@@ -1,0 +1,23 @@
+year,query_id,units_left,basis,est_credits_left,est_requests_left
+2016,Q_BARE,15,S1 mean of this query,1375,30
+2016,Q_CASH,24,S1 bare mean x probe cash/bare ratio 1.000,2200,48
+2017,Q_BARE,180,S1 mean of this query,19125,357
+2017,Q_CASH,288,S1 bare mean x probe cash/bare ratio 0.963,29474,550
+2018,Q_BARE,187,S1 mean of this query,19774,359
+2018,Q_CASH,288,S1 bare mean x probe cash/bare ratio 0.946,28808,523
+2019,Q_BARE,179,S1 mean of this query,18844,350
+2019,Q_CASH,288,S1 bare mean x probe cash/bare ratio 0.938,28446,528
+2020,Q_BARE,192,S1 mean of this query,43860,428
+2020,Q_CASH,288,S1 bare mean x probe cash/bare ratio 0.897,58984,576
+2021,Q_BARE,190,S1 mean of this query,49759,446
+2021,Q_CASH,288,S1 bare mean x probe cash/bare ratio 0.804,60640,543
+2022,Q_BARE,192,S1 mean of this query,83400,570
+2022,Q_CASH,288,S1 bare mean x probe cash/bare ratio 0.952,119143,814
+2023,Q_BARE,186,S1 mean of this query,93274,589
+2023,Q_CASH,288,S1 bare mean x probe cash/bare ratio 0.887,128079,809
+2024,Q_BARE,183,S1 mean of this query,100298,607
+2024,Q_CASH,288,S1 bare mean x probe cash/bare ratio 0.925,145987,884
+2025,Q_BARE,199,S1 mean of this query,128087,702
+2025,Q_CASH,288,S1 bare mean x probe cash/bare ratio 0.833,154382,846
+2026,Q_BARE,165,S1 mean of this query,93750,565
+2026,Q_CASH,264,S1 bare mean x probe cash/bare ratio 0.822,123355,743

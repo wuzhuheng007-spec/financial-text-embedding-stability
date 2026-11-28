@@ -1,0 +1,12 @@
+year,planned_slices,paired_complete,paired_lower_bound,half_missing,bare_complete,bare_truncated,bare_failed_or_uncertain,bare_not_run,bare_zero_main,cash_complete,cash_truncated,cash_failed_or_uncertain,cash_not_run,cash_zero_main,pairing,main_cash_only,main_bare_only,main_both,main_union,main_bare_only_share,main_bare_only_text_has_cashtag,main_bare_only_bare_word_only,main_union_authors,main_union_missing_author,main_union_incl_lower_bound,bare_solo_main,bare_solo_authors,bare_solo_missing_author,cash_solo_main,cash_solo_authors,cash_solo_missing_author
+2016,24,0,0,24,9,0,0,15,0,0,0,0,24,0,NONE_PAIRED,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,45,25,0,NA,NA,NA
+2017,288,0,0,288,108,0,0,180,5,0,0,0,288,0,NONE_PAIRED,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,596,230,0,NA,NA,NA
+2018,288,0,0,288,101,0,0,187,11,0,0,0,288,0,NONE_PAIRED,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,537,245,0,NA,NA,NA
+2019,288,0,0,288,109,0,0,179,10,0,0,0,288,0,NONE_PAIRED,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,587,225,0,NA,NA,NA
+2020,288,0,0,288,96,0,0,192,2,0,0,0,288,0,NONE_PAIRED,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,1201,520,0,NA,NA,NA
+2021,288,0,0,288,98,0,0,190,2,0,0,0,288,0,NONE_PAIRED,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,1422,632,0,NA,NA,NA
+2022,288,0,0,288,96,0,0,192,0,0,0,0,288,0,NONE_PAIRED,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,2314,1044,0,NA,NA,NA
+2023,288,0,0,288,102,0,0,186,1,0,0,0,288,0,NONE_PAIRED,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,2835,1141,0,NA,NA,NA
+2024,288,0,0,288,104,1,0,183,1,0,0,0,288,0,NONE_PAIRED,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,3215,1206,0,NA,NA,NA
+2025,288,0,0,288,89,0,0,199,0,0,0,0,288,0,NONE_PAIRED,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,3333,1306,0,NA,NA,NA
+2026,264,0,0,264,99,0,0,165,0,0,0,0,264,0,NONE_PAIRED,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,3374,1412,0,NA,NA,NA
