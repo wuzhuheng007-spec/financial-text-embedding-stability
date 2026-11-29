@@ -123,6 +123,8 @@ test('two-year chart: a window of 12 months by default; the strip moves and resi
     assert.equal(c.points().length, 12);
     assert.match(c.brushText(), /^2025-12 — 2026-11\* · 12 月$/);
     assert.equal(c.select.selectedIndex, 23);
+    const edges = c.brush.all(e => e.attrs.class === 'qb-brush-edge').map(e => [Number(e.attrs.x), Number(e.attrs.x) + Number(e.attrs.width)]);
+    assert.ok(edges.length === 2 && edges.every(([a, b]) => a >= 0 && b <= W), 'both drag handles sit fully inside the strip: ' + JSON.stringify(edges));
     c.brush.listeners.keydown({key: 'ArrowLeft', preventDefault() {}});
     assert.match(c.brushText(), /^2025-11 — 2026-10 · 12 月$/);
     assert.equal(c.select.selectedIndex, 22, 'the selection stays inside the window');

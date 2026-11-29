@@ -246,7 +246,7 @@
 
     function renderBrush() {
       const rows = rowsOf(), n = rows.length, BW = W, BH = 54, bl = 6, br = BW - 6;
-      const bx = i => n <= 1 ? bl : bl + (br - bl) * i / (n - 1);
+      const bx = i => bl + (br - bl) * (i + 0.5) / n;                 // each period owns 1/n of the strip, so both edges stay inside
       const g = svg('svg', {viewBox: `0 0 ${BW} ${BH}`, class: 'qb-brush-svg', 'aria-hidden': 'true'});
       let prior = null;
       rows.forEach((r, i) => {
@@ -255,7 +255,7 @@
         if (prior != null) g.append(svg('line', {x1: bx(i - 1), y1: 46 - prior * 0.4, x2: bx(i), y2: 46 - v * 0.4, class: 'qb-brush-line'}));
         prior = v;
       });
-      const half = n <= 1 ? 0 : (br - bl) / (n - 1) / 2;
+      const half = (br - bl) / n / 2;
       const x0 = bx(start) - half, x1 = bx(start + span - 1) + half;
       g.append(svg('rect', {x: bl - half, y: 2, width: x0 - (bl - half), height: BH - 4, class: 'qb-brush-shade'}),
         svg('rect', {x: x1, y: 2, width: (br + half) - x1, height: BH - 4, class: 'qb-brush-shade'}));
@@ -274,7 +274,7 @@
     function pointIndex(e) {
       const box = brushPlot.getBoundingClientRect ? brushPlot.getBoundingClientRect() : {left: 0, width: W};
       const n = rowsOf().length, frac = Math.max(0, Math.min(1, (e.clientX - box.left) / Math.max(1, box.width)));
-      return {at: frac * (n - 1), perPx: (n - 1) / Math.max(1, box.width), width: box.width};
+      return {at: frac * n - 0.5, perPx: n / Math.max(1, box.width), width: box.width};      // in period units, as the strip is drawn
     }
     brushPlot.addEventListener('pointerdown', e => {
       const p = pointIndex(e), edgeTol = 12 * p.perPx;
