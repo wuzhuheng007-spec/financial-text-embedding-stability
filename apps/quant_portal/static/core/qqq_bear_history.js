@@ -138,10 +138,10 @@
       line(x(selected), 22, x(selected), 364, 'qb-cursor');
       const step = (right - L) / Math.max(rows.length - 1, 1);
       rows.forEach((q, i) => {
-        if (i === 0 || i === last || i % 6 === 0) label(x(i), 386, monthName(q), i === last ? 'end' : i === 0 ? 'start' : 'middle');
+        if (i === 0 || i === last || (i % 6 === 0 && last - i > 5)) label(x(i), 386, monthName(q), i === last ? 'end' : i === 0 ? 'start' : 'middle');   // no label crowding the last one
         const hit = svg('rect', {x: x(i) - step / 2, y: 18, width: step, height: 350, fill: 'transparent', class: 'qb-hit', role: 'button',
           tabindex: i === selected ? '0' : '-1', 'aria-pressed': String(i === selected), 'aria-label': `${monthName(q)} · ${pct(share(q, 'bear'))}`});
-        hit.addEventListener('click', () => { selected = i; render(); });
+        hit.addEventListener('click', () => { selected = i; render(true); });          // keep keyboard focus on the chosen month after the redraw
         hit.addEventListener('keydown', e => {
           const to = {ArrowRight: Math.min(i + 1, last), ArrowLeft: Math.max(i - 1, 0), Home: 0, End: last, Enter: i, ' ': i}[e.key];
           if (to != null) { e.preventDefault(); selected = to; render(true); }
@@ -149,7 +149,7 @@
         g.append(hit);
       });
       plot.replaceChildren(g);
-      if (refocus) { const f = g.querySelector('[tabindex="0"]'); if (f) f.focus(); }
+      if (refocus) { const f = g.querySelector('[tabindex="0"]'); if (f) f.focus({preventScroll: true}); }
     }
     pick.addEventListener('change', () => { selected = pick.selectedIndex; render(); });
     bullBox.addEventListener('change', () => render());

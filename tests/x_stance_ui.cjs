@@ -56,6 +56,9 @@ test('two-year chart: eligible denominator, signed change in points, explicit mo
     for (const k of ['mouseover', 'mouseenter', 'mousemove', 'pointerover', 'scroll', 'wheel']) assert.equal(c.points()[22].listeners[k], undefined);
     c.points()[22].listeners.click();
     assert.match(c.metrics(), /4 \/ 12/); assert.match(c.metrics(), /33\.3%/);
+    assert.ok(c.points()[22].focused, 'after a click the chosen month keeps keyboard focus, so the arrow keys work at once');
+    const ticks = c.svgOf().all(e => e.tagName === 'text' && /^\d{4}-\d{2}\*?$/.test(e.textContent)).map(e => e.textContent);
+    assert.deepEqual(ticks, ['2024-12', '2025-06', '2025-12', '2026-11*'], 'no month label crowds the last one');
     assert.match(c.counts(), lang === 'zh' ? /看多 2 · 看空 4 · 中性 6 · 排除 4/ : /bullish 2 · bearish 4 · neutral 6 · excluded 4/);
     c.points()[22].listeners.keydown({key: 'Home', preventDefault() {}});
     assert.equal(c.select.selectedIndex, 0);
