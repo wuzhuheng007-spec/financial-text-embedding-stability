@@ -144,6 +144,7 @@
   </section>
   <section id="x-stance" class="rw section" data-url="{% url 'x_stance_json' %}" data-day-url="{% url 'x_stance_day_json' %}" data-bear-url="{% url 'x_stance_bear_json' %}" data-news-url="{% url 'news_stance_json' %}" data-vocab-url="{% url 'x_stance_vocabulary' %}" data-watch-url="{% url 'x_stance_watch' %}" aria-labelledby="x-stance-title">
     <div class="section-head"><h2 id="x-stance-title">X 关键词情绪</h2><span class="fine-print" id="x-stance-state" role="status">读取中…</span></div>
+    {% if x_bear.bear_history %}{{ x_bear|json_script:"x-bear-data" }}{% endif %}
     <div class="xs-overview" data-xpanel="overview" aria-live="polite"><p class="muted">读取中…</p></div>
     <h3 class="xs-more-title">明细（默认收起，点开查看）</h3>
     <details class="disclosure section xs-fold"><summary data-xtab="daily">每组明细与分母（各标的、各面板）</summary><div class="disclosure-body" data-xpanel="daily"></div></details>
@@ -256,7 +257,7 @@
 <script defer charset="utf-8" src="{% static 'core/research_v1.js' %}?v=m1-2"></script>
 <link rel="stylesheet" href="{% static 'core/qqq_bear_history.css' %}?v=6">
 <script defer charset="utf-8" src="{% static 'core/qqq_bear_history.js' %}?v=6"></script>
-<script defer charset="utf-8" src="{% static 'core/x_stance_v1.js' %}?v=22"></script>
+<script defer charset="utf-8" src="{% static 'core/x_stance_v1.js' %}?v=23"></script>
 <script defer charset="utf-8" src="{% static 'core/news_stance_v1.js' %}?v=1"></script>
 <script defer charset="utf-8" src="{% static 'core/news_text_v1.js' %}?v=1"></script>
 <script defer charset="utf-8" src="{% static 'core/news_v20.js' %}?v=24-1"></script>

@@ -271,3 +271,9 @@ class XStanceBearJsonTests(TestCase):
         self.assertNotEqual(second["sidecar_sha256"], first["sidecar_sha256"])
         side.write_text("{damaged", encoding="utf-8")
         self.assertIsNone(self.get()["bear_history"])
+        os.replace(tmp, side) if tmp.exists() else side.write_text(json.dumps(payload), encoding="utf-8")
+        page = self.client.get(reverse("dashboard")).content.decode()             # inline for the owner, the same version
+        self.assertIn('id="x-bear-data"', page)
+        self.assertIn(second["sidecar_sha256"], page)
+        self.client.force_login(self.other)
+        self.assertNotIn('id="x-bear-data"', self.client.get(reverse("dashboard")).content.decode())

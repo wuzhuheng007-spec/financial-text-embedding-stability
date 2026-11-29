@@ -831,17 +831,18 @@
     p.replaceChildren(...[history, receiptStrip(d), heads, chartBox(d, cm), biasApplies(d) ? biasNote() : null].filter(Boolean));
   }
 
-  // The two-year panel reads its own small file and is drawn at once; the full read model (8-10 s on the server, 10 MB)
+  // The two-year panel comes inline with the page (or, failing that, from its own small request) and is drawn at once; the full read model (8-10 s on the server, 10 MB)
   // follows and fills the rest of the section underneath it.
   let bearBox = null;
-  const loadBear = () => root.dataset.bearUrl ? fetch(root.dataset.bearUrl, {credentials: 'same-origin', cache: 'no-store'})
-    .then(r => r.ok ? r.json() : null).then(b => {
+  const inline = (() => { try { const n = document.getElementById('x-bear-data'); return n ? JSON.parse(n.textContent) : null; } catch (e) { return null; } })();
+  const loadBear = () => (inline ? Promise.resolve(inline) : root.dataset.bearUrl ? fetch(root.dataset.bearUrl, {credentials: 'same-origin', cache: 'no-store'})
+    .then(r => r.ok ? r.json() : null) : Promise.resolve(null)).then(b => {
       if (!b || !b.bear_history || bearBox || last || !globalThis.qqqBearHistory) return;
       bearBox = globalThis.qqqBearHistory.mount(b.bear_history);
       bearBox.dataset.sidecar = b.sidecar_sha256 || '';
       const o = panel('overview');
       if (o) o.replaceChildren(bearBox, h('p', 'muted', '近期每三交易日分组与其他面板读取中…'));
-    }).catch(() => {}) : Promise.resolve();
+    }).catch(() => {});
   loadBear();
   const load = () => fetch(root.dataset.url + (simpleIdentity ? `?identity=${encodeURIComponent(simpleIdentity)}` : ''), {credentials: 'same-origin', cache: 'no-store'}).then(r => { if (!r.ok) throw new Error(String(r.status)); return r.json(); }).then(d => {
     const state = document.getElementById('x-stance-state');

@@ -152,6 +152,8 @@ def dashboard(request):
                                   request.user.username == settings.PERSONAL_FEED_OWNER_USERNAME),
         "deployment_kind": settings.DEPLOYMENT_KIND,
         "provider_gates": settings.PROVIDER_GATES,
+        # the two-year QQQ panel's 5 KB table, inline for the owner, so the chart is drawn as the page's scripts run
+        "x_bear": _x_bear_payload() if personal_owner else None,
     })
 
 
@@ -818,13 +820,9 @@ def x_stance_json(request):
     return _no_store(JsonResponse(data))
 
 
-@login_required
-def x_stance_bear_json(request):
-    """Only the two-year QQQ panel: the small private sidecar beside the store, read fresh on every request, so the page
-    can draw that chart without waiting for the full read model (8-10 s of queue and author summaries on the server).
-    Owner only, never cached; the sha256 names the sidecar version that was read."""
-    if not settings.PERSONAL_MODE or request.user.username != settings.PERSONAL_FEED_OWNER_USERNAME:
-        raise Http404("X stance unavailable")
+def _x_bear_payload():
+    """The two-year QQQ panel only: the small private sidecar beside the stance store, read fresh on every call (a newly
+    published file is seen on the next page load). The sha256 names the version that was read."""
     import hashlib
     import sys
     from .personal_feed_cache import REPO_ROOT
@@ -835,11 +833,19 @@ def x_stance_bear_json(request):
         from scripts.x_stance_v1.bear_history_read import read
         f = store.db_path().parent / "qqq_bear_history.json"
         blob = f.read_bytes() if f.is_file() and f.stat().st_size <= 100_000 else None
-        data = {"bear_history": read(f) if blob is not None else None,
+        return {"bear_history": read(f) if blob is not None else None,
                 "sidecar_sha256": hashlib.sha256(blob).hexdigest() if blob is not None else None}
     except Exception as exc:  # noqa: BLE001 - an unreadable sidecar is a status, not a page error
-        data = {"bear_history": None, "state": "READ_ERROR", "error_class": type(exc).__name__}
-    return _no_store(JsonResponse(data))
+        return {"bear_history": None, "state": "READ_ERROR", "error_class": type(exc).__name__}
+
+
+@login_required
+def x_stance_bear_json(request):
+    """Owner only, never cached. The page normally has these numbers inline (see dashboard); this is the fallback, so the
+    chart never waits for the full read model (8-10 s of queue and author summaries on the server)."""
+    if not settings.PERSONAL_MODE or request.user.username != settings.PERSONAL_FEED_OWNER_USERNAME:
+        raise Http404("X stance unavailable")
+    return _no_store(JsonResponse(_x_bear_payload()))
 
 
 @login_required

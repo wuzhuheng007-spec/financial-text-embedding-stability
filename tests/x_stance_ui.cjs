@@ -199,20 +199,21 @@ function mount(payload) {
   return done.then(() => ({root, state, panel: n => root.querySelector(`[data-xpanel="${n}"]`)}));
 }
 // The two-year panel comes from the small bear.json before the full read model and is not redrawn when the rest arrives.
-function mountSplit(payload, bearOk) {
+function mountSplit(payload, bearOk, inline = null) {
   const root = new El('section'); root.dataset.url = '/x-stance.json'; root.dataset.bearUrl = '/x-stance/bear.json';
   for (const t of ['overview', 'settings', 'simple', 'authors', 'daily', 'views', 'history']) { const p = new El('div'); p.dataset.xpanel = t; root.append(p); }
   const state = new El('span'), mounted = [];
-  const document = {getElementById: id => id === 'x-stance' ? root : id === 'x-stance-state' ? state : null, createElement: t => new El(t), querySelector: () => ({value: 'csrf'}),
+  const document = {getElementById: id => id === 'x-stance' ? root : id === 'x-stance-state' ? state : id === 'x-bear-data' && inline ? {textContent: JSON.stringify(inline)} : null, createElement: t => new El(t), querySelector: () => ({value: 'csrf'}),
     createElementNS: (_, t) => new El(t), createTextNode: t => new Text(t)};
   const qqqBearHistory = {mount: h => { const b = new El('section'); b.className = 'qb-panel'; b.from = h.from; mounted.push(b); return b; }};
   let release; const full = new Promise(r => { release = r; });
-  const fetch = async url => url === '/x-stance/bear.json'
+  const asked = [];
+  const fetch = async url => (asked.push(url), url === '/x-stance/bear.json')
     ? {ok: bearOk, json: async () => ({bear_history: {from: 'bear.json'}, sidecar_sha256: 'ab'.repeat(32)})}
     : (await full, {ok: true, json: async () => payload});
   vm.runInNewContext(src, {document, fetch, Node: El, Set, Math, Object, String, console, qqqBearHistory});
   const overview = () => root.querySelector('[data-xpanel="overview"]');
-  return {overview, mounted, release, state};
+  return {overview, mounted, release, state, asked};
 }
 const tick = () => new Promise(r => setTimeout(r, 0));
 
@@ -231,6 +232,12 @@ test('page load: the two-year panel is drawn from bear.json before the full read
   f.release();
   for (let i = 0; i < 10; i++) await tick();
   assert.deepEqual(f.mounted.map(b => b.from), ['full']);
+  const n = mountSplit(full, true, {bear_history: {from: 'inline'}, sidecar_sha256: 'cd'.repeat(32)});   // inline in the page: no request at all
+  for (let i = 0; i < 5; i++) await tick();
+  assert.deepEqual(n.mounted.map(b => b.from), ['inline']); assert.equal(n.mounted[0].dataset.sidecar, 'cd'.repeat(32));
+  assert.ok(!n.asked.includes('/x-stance/bear.json'));
+  n.release(); for (let i = 0; i < 10; i++) await tick();
+  assert.equal(n.mounted.length, 1);
 });
 
 // every piece of text a reader would see, except nodes marked translate="no" (data, shown as stored)
