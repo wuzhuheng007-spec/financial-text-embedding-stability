@@ -306,8 +306,13 @@
     function render(refocus = false) {
       const rows = rowsOf(), g = G(), r = rows[selected], n = eligible(r), prev = selected > 0 ? rows[selected - 1] : null;
       pick.selectedIndex = selected;
-      const spanIdx = [...spanPick.children].findIndex(o => Number(o.value) === span);
-      spanPick.selectedIndex = spanIdx;                                                    // -1 when the window was dragged to a custom length
+      spanPick.replaceChildren(...[...spanPick.children].filter(o => !o.dataset.custom));
+      let spanIdx = [...spanPick.children].findIndex(o => Number(o.value) === span);
+      if (spanIdx < 0) {                                                                    // a length set by dragging an edge
+        const o = el('option', '', t(`自定义 ${span} ${g.word}`, `custom ${span} ${g.word}s`)); o.value = String(span); o.dataset.custom = '1';
+        spanPick.append(o); spanIdx = spanPick.children.length - 1;
+      }
+      spanPick.selectedIndex = spanIdx;
       for (const k in priceButtons) priceButtons[k].setAttribute('aria-pressed', String(k === priceMode));
       metrics.replaceChildren();
       const add = (name, value, cls = '') => { const d = el('div'); d.append(el('small', '', name), el('strong', cls, value)); metrics.append(d); };

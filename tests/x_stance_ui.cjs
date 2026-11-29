@@ -138,6 +138,7 @@ test('two-year chart: a window of 12 months by default; the strip moves and resi
     c.brush.listeners.pointerup({});
     assert.match(c.brushText(), /^2025-05 — 2025-12 · 8 月$/);
     assert.equal(c.points().length, 8);
+    assert.equal(c.span.children[c.span.selectedIndex].textContent, '自定义 8 月', 'a dragged length is named in the window list');
     c.buttons().find(b => b.textContent === '›').listeners.click();
     assert.match(c.brushText(), /^2025-09 — 2026-04 · 8 月$/);
     c.brush.listeners.keydown({key: 'End', preventDefault() {}});
