@@ -293,16 +293,54 @@ def _run(db, units, out, transport, cutoff_utc, clock, max_requests, max_credits
             "tweets_returned": db.execute("SELECT COALESCE(SUM(tweets),0) FROM probe_requests").fetchone()[0], "at_utc": now_iso()}
 
 
+ML_PROTOCOL = "qqq-x-ml-probe-v1"
+ML_MAX_REQUESTS, ML_MAX_CREDITS = 400, 100_000          # owner approval 2026-11-30 "Run the probe": about USD 0.31, hard cap USD 1
+ML_PER_MONTH = 2
+# Other languages rarely write the ticker: each language gets the ticker and its own names for the Nasdaq-100, so this is
+# a separate series per language and is never pooled with the English QQQ-only series.
+ML_QUERIES = {
+    "zh": '(QQQ OR 纳指 OR 纳斯达克100 OR "纳斯达克 100") lang:zh -filter:replies',
+    "ja": '(QQQ OR ナスダック100 OR ナス100 OR "ナスダック 100") lang:ja -filter:replies',
+    "ko": '(QQQ OR 나스닥100 OR "나스닥 100") lang:ko -filter:replies',
+    "ar": '(QQQ OR ناسداك OR "ناسداك 100") lang:ar -filter:replies',
+    "es": '(QQQ OR "Nasdaq 100" OR Nasdaq100) lang:es -filter:replies',
+}
+
+
+def plan_ml(s1_units: list[dict], first="2024-12", last="2026-11") -> list[dict]:
+    """Volume probe in five more languages on hours S1 already sampled: per month the ML_PER_MONTH S1 slices with the
+    smallest sha256(ML|slice|<month>|<slice>), each searched once per language, read to the end or 10 pages. Order by
+    sha256(ML|order|<unit>), so a stop at a cap leaves an unbiased subset of months and languages."""
+    by_month = {}
+    for u in s1_units:
+        if u["query_id"] == "Q_BARE" and first <= u["month"] <= last:
+            by_month.setdefault(u["month"], {})[u["slice_id"]] = u
+    units = []
+    for mo, sl in sorted(by_month.items()):
+        for sid in sorted(sl, key=lambda x: _h(f"{ML_PROTOCOL}|slice|{mo}|{x}"))[:ML_PER_MONTH]:
+            s = sl[sid]
+            for lang, q in ML_QUERIES.items():
+                units.append({k: s[k] for k in ("slice_id", "month", "day", "hour_et", "session", "since_time", "until_time")} |
+                             {"unit_id": f"ml:{sid}:{lang}", "query_id": f"Q_ML_{lang.upper()}", "lang": lang,
+                              "query": f"{q} since_time:{s['since_time']} until_time:{s['until_time']}"})
+    units.sort(key=lambda u: _h(f"{ML_PROTOCOL}|order|{u['unit_id']}"))
+    return units
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("plan"); p.add_argument("out")
     pc = sub.add_parser("plan-cal"); pc.add_argument("out")
     ps = sub.add_parser("plan-s1"); ps.add_argument("out")
+    pm = sub.add_parser("plan-ml"); pm.add_argument("--s1-plan", required=True); pm.add_argument("out")
     ro = sub.add_parser("reopen"); ro.add_argument("--out", required=True); ro.add_argument("--unit", required=True); ro.add_argument("--reason", required=True)
     r = sub.add_parser("run"); r.add_argument("--plan", required=True); r.add_argument("--out", required=True); r.add_argument("--cutoff-utc", required=True)
-    r.add_argument("--plan-name", default="main", choices=["main", "cal", "s1"])
+    r.add_argument("--plan-name", default="main", choices=["main", "cal", "s1", "ml"])
     a = ap.parse_args(argv)
+    if a.cmd == "plan-ml":
+        u = plan_ml(json.loads(Path(a.s1_plan).read_text(encoding="utf-8"))); Path(a.out).write_text(json.dumps(u, indent=1, ensure_ascii=False), encoding="utf-8")
+        print(json.dumps({"units": len(u), "sha256": _h(json.dumps(u, sort_keys=True))})); return
     if a.cmd in ("plan", "plan-cal", "plan-s1"):
         u = {"plan": plan, "plan-cal": plan_cal, "plan-s1": plan_s1}[a.cmd](); Path(a.out).write_text(json.dumps(u, indent=1), encoding="utf-8")
         print(json.dumps({"units": len(u), "sha256": _h(json.dumps(u, sort_keys=True))})); return
@@ -315,11 +353,11 @@ def main(argv=None):
     t = P.UrllibTransport(key, min_interval=MIN_INTERVAL)
     units = json.loads(Path(a.plan).read_text(encoding="utf-8"))
     cut = datetime.fromisoformat(a.cutoff_utc.replace("Z", "+00:00"))
-    if a.plan_name == "s1":          # S1 has its own ledger: refuse to run it in the probe ledger
+    if a.plan_name in ("s1", "ml"):  # S1 and the language probe each have their own ledger and their own whole-ledger cap
         if (Path(a.out) / "probe_ledger.sqlite3").exists() and _open(Path(a.out)).execute(
-                "SELECT COUNT(*) FROM probe_requests WHERE plan!='s1'").fetchone()[0]:
-            raise SystemExit("refused: S1 must use its own ledger")
-        caps = {"max_requests": S1_MAX_REQUESTS, "max_credits": S1_MAX_CREDITS}
+                "SELECT COUNT(*) FROM probe_requests WHERE plan!=?", (a.plan_name,)).fetchone()[0]:
+            raise SystemExit(f"refused: {a.plan_name} must use its own ledger")
+        caps = {"max_requests": S1_MAX_REQUESTS, "max_credits": S1_MAX_CREDITS} if a.plan_name == "s1" else             {"max_requests": ML_MAX_REQUESTS, "max_credits": ML_MAX_CREDITS}
     else:
         caps = {"plan_max_requests": CAL_MAX_REQUESTS, "plan_max_credits": CAL_MAX_CREDITS} if a.plan_name == "cal" else {}
     print(json.dumps(run(units, Path(a.out), t, cut, schema_error=P.page_schema_error, http_error=P.ProviderHTTPError,
