@@ -189,6 +189,24 @@ test('weekly view: 1 / 1 is 100 % and 10 / 20 is 50 %, both counts in view; reas
   assert.match(texts(c.chart).join(' '), /不代表整周 X 上的市场情绪/);
 });
 
+test('final build: long-post and like-weighted bearish shares, with their counts, as optional overlays (zh / en)', () => {
+  const d = weekly(); Object.assign(d, {filter: 'noise-filter-v1', likeCap: 250, longWords: 40, filtered_posts: 40, posts: 400});
+  for (const r of d.months.concat(d.weeks)) Object.assign(r, {filtered_posts: 1, bull_posts: 30, bear_posts: 10, bull_likes: 300, bear_likes: 200, long_bull: 3, long_bear: 2, long_neutral: 5});
+  for (const lang of ['zh', 'en']) {
+    const c = bearChart(d, {lang, all: false});
+    assert.match(c.metrics(), lang === 'zh' ? /长文看空占比20\.0% · 2 \/ 10/ : /Long-post bearish share20\.0% · 2 \/ 10/);
+    assert.match(c.metrics(), lang === 'zh' ? /点赞加权看空占比40\.0%/ : /Like-weighted bearish share40\.0%/);
+    assert.match(c.metrics(), /30 \/ 10 \(300 \/ 200\)/);
+    const boxes = c.chart.all(e => e.tagName === 'input');
+    assert.equal(boxes.length, 3);
+    boxes[1].checked = true; boxes[1].listeners.change(); boxes[2].checked = true; boxes[2].listeners.change();
+    assert.ok(c.svgOf().all(e => e.attrs.class === 'qb-long').length > 0 && c.svgOf().all(e => e.attrs.class === 'qb-liked').length > 0);
+    assert.match(texts(c.chart).join(' '), /noise-filter-v1/);
+    if (lang === 'en') assert.deepEqual(texts(c.chart).filter(x => han.test(x)), []);
+  }
+  assert.equal(bearChart(SYNTH).chart.all(e => e.tagName === 'input').length, 1, 'the sampled build has no such fields: no extra overlays');
+});
+
 test('weekly view: on by default once the final build has weeks, 26-week window, uncollected weeks break the line', () => {
   for (const lang of ['zh', 'en']) {
     const w = weekly(), c = bearChart(w, {lang, all: false});

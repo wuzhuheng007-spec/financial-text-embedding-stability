@@ -25,6 +25,10 @@
   }
   const eligible = r => r.bull + r.bear + r.neutral;
   const share = (r, key) => { const n = eligible(r); return n > 0 ? 100 * r[key] / n : null; };
+  // the final build only: bearish share among authors voting on long posts, and the likes of bearish posts among the
+  // likes of bullish and bearish posts (each post's likes capped at the build's 99th percentile)
+  const longShare = r => { if (r.long_bear == null) return null; const n = r.long_bull + r.long_bear + r.long_neutral; return n > 0 ? 100 * r.long_bear / n : null; };
+  const likeShare = r => { if (r.bear_likes == null) return null; const n = r.bull_likes + r.bear_likes; return n > 0 ? 100 * r.bear_likes / n : null; };
   function change(rows, i) {                     // against the period right before, never the last period that has a value
     if (i <= 0) return null;
     const a = share(rows[i], 'bear'), b = share(rows[i - 1], 'bear');
@@ -104,7 +108,12 @@
     const pick = el('select'), pickLabel = el('label', '', t('选中 ', 'Selected ')); pickLabel.append(pick);
     const bullBox = el('input'), compare = el('label', 'qb-check'); bullBox.type = 'checkbox';
     compare.append(bullBox, document.createTextNode(t(' 叠加看多占比', ' Overlay bullish share')));
-    tools.append(granBox, spanLabel, pickLabel, compare);
+    const finalExtras = history.months.some(r => r.bear_likes != null);
+    const longBox = el('input'), likeBox = el('input'); longBox.type = likeBox.type = 'checkbox';
+    const longLabel = el('label', 'qb-check'), likeLabel = el('label', 'qb-check');
+    longLabel.append(longBox, document.createTextNode(t(' 叠加长文看空占比', ' Overlay long-post bearish share')));
+    likeLabel.append(likeBox, document.createTextNode(t(' 叠加点赞加权看空占比', ' Overlay like-weighted bearish share')));
+    tools.append(granBox, spanLabel, pickLabel, compare, ...(finalExtras ? [longLabel, likeLabel] : []));
     const weekNote = el('p', 'qb-note', weekly
       ? t('按周：每周的数值只来自 S1 当周抽中的 1–3 天搜索小时里发帖的作者，不代表整周 X 上的市场情绪。没有抽样、抽样未采到、有采样但无有效作者、分类未完成的周分别标出原因，比例留空并断线，不用相邻周补；较上周只和紧邻的上一日历周比较。',
           'Weekly: each value comes only from authors posting in the 1-3 sampled days of S1 search hours that week; it is not the market mood of the whole week on X. Weeks not sampled, sampled but not collected, sampled with no eligible author, or not yet classified are marked with their reason, left empty and the line breaks; no neighbour fills them. Week over week compares only with the calendar week right before.')
@@ -152,6 +161,8 @@
             'From the S1 English QQQ search hours that returned in full, 16 authors per month are drawn by a fixed hash, one post each, shuffled and read once by Codex from the text only; irrelevant or undecidable posts are "excluded" and not in the denominator. The monthly sample is small: one author can move the share by 6 points or more. This is neither a human reading nor the full model run.')
         : t('S1 完整查询小时内，每位作者按该期有效帖子的多数方向投一票，同票为中性；与“每人抽一帖”的抽样版方法不同。',
             'Within complete S1 search hours each author casts one vote per period by the majority of their valid posts, ties neutral; a different method from the one-post-per-author sample.')),
+      ...(finalExtras ? [el('p', '', t(`过滤（${history.filter}）：重复出现的推广模板、一句话加一串股票代码、几个词加一个链接、推广用语的帖子不进作者投票（标签保留），本次共过滤 ${history.filtered_posts} / ${history.posts} 帖。长文 = 去掉链接、代码、标签、@ 和数字后至少 ${history.longWords} 个词。点赞加权看空占比 = 看空帖点赞 /（看多帖点赞 + 看空帖点赞），每帖点赞封顶 ${history.likeCap}（第 99 百分位）；点赞是快照时可见的数，较早的帖子累积时间更长。`,
+        `Filter (${history.filter}): repeated promotional templates, one line followed by a pile of tickers, a few words and a link, and promotional wording are left out of the author votes (their labels are kept); ${history.filtered_posts} of ${history.posts} posts this build. Long post = at least ${history.longWords} words once links, tickers, tags, mentions and numbers are dropped. Like-weighted bearish share = likes of bearish posts / (likes of bullish + bearish posts), each post capped at ${history.likeCap} likes (99th percentile); likes are those visible at the snapshot, so older posts had longer to collect them.`))] : []),
       el('p', '', t('收盘价取该期最后一个有合格价格的交易日，未复权（不含分红），只作展示，不参与收益计算；涨跌幅由这些展示收盘价相除得到。* 表示该期尚未结束。',
         'The close is the last session in the period with an eligible price, unadjusted (dividends not included), for display only and never used for returns; moves are ratios of these display closes. * marks a period still in progress.')),
       tableWrap);
@@ -333,18 +344,27 @@
       add(g.prev, pp(change(rows, selected)), 'qb-hot');
       add(t('收盘价', 'Close') + ' · ' + (r.priceDate || '—'), r.close == null ? '—' : '$' + r.close.toFixed(2));
       add(t('收盘涨跌（较上期）', 'Close move (vs previous)'), signed(move(rows, selected)));
+      if (r.bear_likes != null) {
+        add(t('长文看空占比', 'Long-post bearish share'), pct(longShare(r)) + ` · ${r.long_bear} / ${r.long_bull + r.long_bear + r.long_neutral}`);
+        add(t('点赞加权看空占比', 'Like-weighted bearish share'), pct(likeShare(r)));
+        add(t('看多 / 看空帖（点赞）', 'Bullish / bearish posts (likes)'), `${r.bull_posts} / ${r.bear_posts} (${r.bull_likes} / ${r.bear_likes})`);
+      }
       counts.textContent = t(`${nameOf(selected)}：看多 ${r.bull} · 看空 ${r.bear} · 中性 ${r.neutral} · 排除 ${r.unknown}（共 ${r.bull + r.bear + r.neutral + r.unknown} 票）`,
         `${nameOf(selected)}: bullish ${r.bull} · bearish ${r.bear} · neutral ${r.neutral} · excluded ${r.unknown} (${r.bull + r.bear + r.neutral + r.unknown} votes)`);
       const idx = visible();
 
       // 1. bearish share: the axis top follows the window, in steps of 25 %
       const bears = rows.map(q => share(q, 'bear')), bulls = rows.map(q => share(q, 'bull'));
-      const shown = idx.map(i => bears[i]).concat(bullBox.checked ? idx.map(i => bulls[i]) : []).filter(v => v != null);
+      const longs = rows.map(longShare), liked = rows.map(likeShare);
+      const shown = idx.map(i => bears[i]).concat(bullBox.checked ? idx.map(i => bulls[i]) : [], longBox.checked ? idx.map(i => longs[i]) : [],
+        likeBox.checked ? idx.map(i => liked[i]) : []).filter(v => v != null);
       const top = Math.min(100, Math.max(25, Math.ceil(Math.max(0, ...shown) / 25) * 25));
       const s = chart(shareCard, 190, t('看空占比', 'Bearish share')), ys = v => 160 - v / top * 136;
       for (let tk = 0; tk <= top; tk += 25) { s.line(L, ys(tk), right, ys(tk), 'qb-grid'); s.label(L - 8, ys(tk) + 4, tk + '%', 'end'); }
       cursor(s, 18, 164);
       if (bullBox.checked) trace(s, bulls, ys, 'qb-bull', 2.4);
+      if (longBox.checked) trace(s, longs, ys, 'qb-long', 2.4);
+      if (likeBox.checked) trace(s, liked, ys, 'qb-liked', 2.4);
       trace(s, bears, ys, 'qb-bear', 3.8);
       idx.forEach(i => { if (!eligible(rows[i])) s.label(xOf(i), ys(0) - 6, rows[i].reason === 'NOT_SAMPLED' || (!rows[i].reason && rows[i].hours === 0) ? '○' : '×', 'middle', 'qb-axis qb-none'); });
       dateTicks(s, 184);
@@ -413,9 +433,11 @@
     });
     spanPick.addEventListener('change', () => { const n = Number(spanPick.value); setWindow(Math.min(start, rowsOf().length - n), n); render(); });
     bullBox.addEventListener('change', () => render());
+    longBox.addEventListener('change', () => render());
+    likeBox.addEventListener('change', () => render());
     fill();
     render();
     return box;
   }
-  window.qqqBearHistory = {mount, share, change, move, ticks};
+  window.qqqBearHistory = {mount, share, change, move, ticks, longShare, likeShare};
 })();

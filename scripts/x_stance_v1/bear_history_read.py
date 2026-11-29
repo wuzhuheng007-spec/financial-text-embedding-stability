@@ -10,6 +10,27 @@ def _price(value):
     return type(value) in (int, float) and math.isfinite(value) and value > 0
 
 
+EXTRA = ("filtered_posts", "bull_posts", "bear_posts", "bull_likes", "bear_likes", "long_bull", "long_bear", "long_neutral")
+
+
+def _final_extra(r, counts, method):
+    """The final build's per-period extras (noise-filtered posts, likes of bullish and bearish posts, long-post votes):
+    all or none, only from the final build, non-negative integers, long votes within the period's authors."""
+    present = [k for k in EXTRA if k in r]
+    if not present:
+        return {}
+    if len(present) != len(EXTRA) or method != "s1-bare-author-month-final-v1":
+        return None
+    more = {k: r[k] for k in EXTRA}
+    if not all(type(v) is int and v >= 0 for v in more.values()):
+        return None
+    if more["long_bull"] + more["long_bear"] + more["long_neutral"] > counts["authors"]:
+        return None
+    if (more["bull_posts"] == 0 and more["bull_likes"]) or (more["bear_posts"] == 0 and more["bear_likes"]):
+        return None
+    return more
+
+
 def read(path):
     try:
         if path.stat().st_size > 100_000:
@@ -35,7 +56,10 @@ def read(path):
                 pass
             elif not (_price(value) and day.startswith(r["month"] + "-") and date.fromisoformat(day) <= end):
                 return None
-            out.append(dict(month=r["month"], **counts, priceDate=day, close=value))
+            more = _final_extra(r, counts, method)
+            if more is None:
+                return None
+            out.append(dict(month=r["month"], **counts, **more, priceDate=day, close=value))
         week_rows = None
         if "weeks" in blob:                                   # only the final full-S1 build has weeks
             if method != "s1-bare-author-month-final-v1" or [r["week"] for r in blob["weeks"]] != weeks(end.isoformat()):
@@ -60,10 +84,20 @@ def read(path):
                     return None                                   # a reason exactly when there is no share
                 if extra.get("planned_hours") == 0 and counts["hours"]:
                     return None
-                week_rows.append(dict(week=r["week"], **counts, **extra, **({"reason": reason} if "reason" in r else {}), priceDate=day, close=value))
+                more = _final_extra(r, counts, method)
+                if more is None:
+                    return None
+                week_rows.append(dict(week=r["week"], **counts, **extra, **more, **({"reason": reason} if "reason" in r else {}), priceDate=day, close=value))
         prices = {day: price for day, price in blob["displayCloses"].items()
                   if expected[0] <= day[:7] and date.fromisoformat(day) <= end and _price(price)}
         result = dict(asOf=end.isoformat(), method=method, months=out, displayCloses=prices)
+        if "filter" in blob:                                  # noise filter and likes cap of the final build
+            if method != "s1-bare-author-month-final-v1" or blob["filter"] not in ("noise-filter-v1",):
+                return None
+            meta = {k: blob[k] for k in ("likeCap", "longWords", "filtered_posts", "posts")}
+            if not all(type(v) is int and v >= 0 for v in meta.values()) or meta["filtered_posts"] > meta["posts"]:
+                return None
+            result.update(filter=blob["filter"], **meta)
         if week_rows is not None:
             result["weeks"] = week_rows
         return result

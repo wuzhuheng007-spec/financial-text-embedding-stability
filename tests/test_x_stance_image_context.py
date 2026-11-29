@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-FILES = [f"scripts/x_stance_v1/{n}.py" for n in ("__init__", "config", "store", "portal_read", "ledger", "batch", "provider", "cost", "sessions", "vocab", "snapshots", "stance", "sample", "llm", "watchlist", "audit", "simple", "simple_view", "bear_history", "bear_history_read")]
+FILES = [f"scripts/x_stance_v1/{n}.py" for n in ("__init__", "config", "store", "portal_read", "ledger", "batch", "provider", "cost", "sessions", "vocab", "snapshots", "stance", "sample", "llm", "watchlist", "audit", "simple", "simple_view", "bear_history", "bear_history_read", "post_filter")]
 # what the web view imports (reading the page, and saving a keyword edit): standard library only
 CODE = "\n".join([
     "import sys",

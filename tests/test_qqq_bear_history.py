@@ -118,3 +118,32 @@ def test_week_reason_names_why_a_week_has_no_share():
     assert week_reason(dict(planned_hours=6, hours=6), None, pending=True) == "CLASSIFICATION_PENDING"
     assert week_reason(dict(planned_hours=6, hours=6), Counter(unknown=3)) == "NO_ELIGIBLE_AUTHOR"
     assert week_reason(dict(planned_hours=6, hours=6), Counter(bear=1)) is None          # 1 / 1 is a share (100 %)
+
+
+def _with_filter():
+    p = _with_weeks()
+    p.update(filter="noise-filter-v1", likeCap=250, longWords=40, filtered_posts=40, posts=400)
+    for r in p["months"] + p["weeks"]:
+        r.update(filtered_posts=1, bull_posts=r["bull"], bear_posts=r["bear"], bull_likes=10 * r["bull"], bear_likes=7 * r["bear"],
+                 long_bull=0, long_bear=min(1, r["bear"]), long_neutral=0)
+    return p
+
+
+def test_final_sidecar_with_filter_and_likes_reads(tmp_path):
+    d = read(_write(tmp_path, _with_filter()))
+    assert d["filter"] == "noise-filter-v1" and d["likeCap"] == 250
+    assert d["weeks"][0]["bear_likes"] == 7 * d["weeks"][0]["bear"] and "long_bear" in d["months"][0]
+
+
+@pytest.mark.parametrize("damage", [
+    lambda p: p.update(method="s1-bare-author-month-text-review-v1", weeks=None) or p.pop("weeks"),   # extras only from the final build
+    lambda p: p["months"][0].pop("bull_likes"),                                          # all extras or none
+    lambda p: p["months"][1].update(long_bull=p["months"][1]["authors"] + 1),              # long votes beyond the authors
+    lambda p: p["weeks"][0].update(bear_posts=0, bear_likes=5),                          # likes without posts
+    lambda p: p.update(filter="something-else"),                                         # unknown filter version
+    lambda p: p.update(filtered_posts=401),                                              # more filtered than posts
+])
+def test_damaged_filter_fields_are_refused(tmp_path, damage):
+    p = _with_filter()
+    damage(p)
+    assert read(_write(tmp_path, p)) is None

@@ -46,6 +46,7 @@ def monthly_sample(args):
     whours = defaultdict(set)
     week_keys = set(weeks(args.as_of))
     wplan = {w: dict(days=set(), hours=set(), other=0, posts=0) for w in week_keys}     # what S1 scheduled and returned per week
+    entries = []                                     # final: (month, week, author, post, vote, text, likes, day) for every post
     for unit in data:
         month = unit["month"]
         if month not in months(args.as_of) or unit["day"] > args.as_of or unit["query_id"] != "Q_BARE":
@@ -77,16 +78,13 @@ def monthly_sample(args):
                         raise ValueError("missing label or content revision mismatch")
                     else:
                         vote = {"bullish":"bull","bearish":"bear","neutral":"neutral"}.get(label["label_class"], "unknown")
-                    groups[month][str(author)][pid] = vote
-                    if week in week_keys:
-                        wgroups[week][str(author)][pid] = vote
+                    entries.append((month, week if week in week_keys else None, str(author), pid, vote, norm["author_text"],
+                                    int(post.get("likeCount") or 0), unit["day"]))
                 else:
                     groups[month][str(author)][pid] = post["text"]
-    coverage = {m: dict(hours=len(hours[m]), authors=len(groups[m])) for m in months(args.as_of)}
     if final:
-        weekly = (author_votes(wgroups), {w: dict(hours=len(whours[w]), authors=len(wgroups[w]), planned_days=len(wplan[w]["days"]),
-                                                   planned_hours=len(wplan[w]["hours"]), posts=wplan[w]["posts"]) for w in weeks(args.as_of)})
-        return author_votes(groups), coverage, weekly
+        return final_counts(args, entries, hours, whours, wplan)
+    coverage = {m: dict(hours=len(hours[m]), authors=len(groups[m])) for m in months(args.as_of)}
     picked = []
     for m, authors in groups.items():
         rank = lambda a: digest("qqq-author-month-v1|" + m + "|" + a)
@@ -97,6 +95,46 @@ def monthly_sample(args):
             picked.append(dict(key=blind, month=m, text=posts[pid], text_sha256=digest(posts[pid])))
     picked.sort(key=lambda r: r["key"])
     return picked, coverage, None
+
+
+def final_counts(args, entries, hours, whours, wplan):
+    """Author votes on the posts the noise filter keeps; the same votes on long posts only; and the likes of bullish and
+    bearish posts (each post's likes capped at the 99th percentile of the kept posts, so one viral post cannot carry a
+    period). Likes are those visible when the snapshot was taken, so older posts had longer to collect them."""
+    from . import post_filter
+    flags = post_filter.flag({pid: (text, author, day) for _, _, author, pid, _, text, _, day in entries})
+    kept = [e for e in entries if not flags[e[3]]["reasons"]]
+    likes = sorted(e[6] for e in kept)
+    cap = likes[min(len(likes) - 1, int(0.99 * len(likes)))] if likes else 0
+    out = {}
+    for kind, keys, idx in (("month", months(args.as_of), 0), ("week", weeks(args.as_of), 1)):
+        votes, long_votes = defaultdict(lambda: defaultdict(dict)), defaultdict(lambda: defaultdict(dict))
+        extra = {k: Counter() for k in keys}
+        for e in entries:
+            period = e[idx]
+            if period not in extra:
+                continue
+            if flags[e[3]]["reasons"]:
+                extra[period]["filtered_posts"] += 1
+                continue
+            votes[period][e[2]][e[3]] = e[4]
+            if flags[e[3]]["long"]:
+                long_votes[period][e[2]][e[3]] = e[4]
+            if e[4] in ("bull", "bear"):
+                extra[period][e[4] + "_posts"] += 1; extra[period][e[4] + "_likes"] += min(e[6], cap)
+        counts, lc = author_votes(votes), author_votes(long_votes)
+        for k in keys:
+            extra[k].update({"long_" + s: lc[k][s] for s in ("bull", "bear", "neutral")})
+        out[kind] = (counts, {k: dict(authors=len(votes[k]), **{f: extra[k][f] for f in ("filtered_posts", "bull_posts", "bear_posts", "bull_likes",
+                                                                                     "bear_likes", "long_bull", "long_bear", "long_neutral")}) for k in keys})
+    mcounts, mextra = out["month"]
+    coverage = {m: dict(hours=len(hours[m]), **mextra[m]) for m in months(args.as_of)}
+    wcounts, wextra = out["week"]
+    wcoverage = {w: dict(hours=len(whours[w]), planned_days=len(wplan[w]["days"]), planned_hours=len(wplan[w]["hours"]),
+                         posts=wplan[w]["posts"], **wextra[w]) for w in weeks(args.as_of)}
+    args.filter_meta = dict(filter=post_filter.VERSION, likeCap=cap, longWords=post_filter.LONG_WORDS,
+                            filtered_posts=sum(1 for e in entries if flags[e[3]]["reasons"]), posts=len(entries))
+    return mcounts, coverage, (wcounts, wcoverage)
 
 
 def author_votes(groups):
@@ -261,7 +299,7 @@ def build(args):
     latest = sorted(day for day in quotes if day <= args.as_of)[-90:]
     import tempfile
     with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=args.output.parent, delete=False) as f:
-        json.dump(dict(asOf=args.as_of, method=method, months=result, **extra,
+        json.dump(dict(asOf=args.as_of, method=method, months=result, **extra, **getattr(args, "filter_meta", {}),
                        displayCloses={d: quotes[d] for d in latest if d <= args.as_of}), f, indent=2)
         tmp = f.name
     os.replace(tmp, args.output)
