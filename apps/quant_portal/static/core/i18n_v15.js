@@ -316,6 +316,7 @@
     "交易次数": "Trade count",
     "原执行溯源信息不完整": "Original execution provenance is incomplete",
     "读取中…": "Loading…",
+    "近期每三交易日分组与其他面板读取中…": "Recent three-session groups and the other panels are loading…",
     "加载中…": "Loading…",
     "读取中": "Loading",
     "走势暂不可用": "Chart temporarily unavailable",

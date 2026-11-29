@@ -198,6 +198,41 @@ function mount(payload) {
   });
   return done.then(() => ({root, state, panel: n => root.querySelector(`[data-xpanel="${n}"]`)}));
 }
+// The two-year panel comes from the small bear.json before the full read model and is not redrawn when the rest arrives.
+function mountSplit(payload, bearOk) {
+  const root = new El('section'); root.dataset.url = '/x-stance.json'; root.dataset.bearUrl = '/x-stance/bear.json';
+  for (const t of ['overview', 'settings', 'simple', 'authors', 'daily', 'views', 'history']) { const p = new El('div'); p.dataset.xpanel = t; root.append(p); }
+  const state = new El('span'), mounted = [];
+  const document = {getElementById: id => id === 'x-stance' ? root : id === 'x-stance-state' ? state : null, createElement: t => new El(t), querySelector: () => ({value: 'csrf'}),
+    createElementNS: (_, t) => new El(t), createTextNode: t => new Text(t)};
+  const qqqBearHistory = {mount: h => { const b = new El('section'); b.className = 'qb-panel'; b.from = h.from; mounted.push(b); return b; }};
+  let release; const full = new Promise(r => { release = r; });
+  const fetch = async url => url === '/x-stance/bear.json'
+    ? {ok: bearOk, json: async () => ({bear_history: {from: 'bear.json'}, sidecar_sha256: 'ab'.repeat(32)})}
+    : (await full, {ok: true, json: async () => payload});
+  vm.runInNewContext(src, {document, fetch, Node: El, Set, Math, Object, String, console, qqqBearHistory});
+  const overview = () => root.querySelector('[data-xpanel="overview"]');
+  return {overview, mounted, release, state};
+}
+const tick = () => new Promise(r => setTimeout(r, 0));
+
+test('page load: the two-year panel is drawn from bear.json before the full read model, and kept when the rest arrives', async () => {
+  const full = JSON.parse(JSON.stringify(EMPTY)); full.bear_history = {from: 'full'};
+  const m = mountSplit(full, true);
+  for (let i = 0; i < 5; i++) await tick();
+  assert.equal(m.mounted.length, 1); assert.equal(m.overview().children[0], m.mounted[0]);
+  assert.equal(m.mounted[0].from, 'bear.json'); assert.equal(m.mounted[0].dataset.sidecar, 'ab'.repeat(32));
+  assert.match(m.overview().textContent, /近期每三交易日分组与其他面板读取中…/);
+  m.release();
+  for (let i = 0; i < 10; i++) await tick();
+  assert.equal(m.mounted.length, 1, 'the full read model does not redraw it, so the window and the selected month stay');
+  assert.equal(m.overview().children[0], m.mounted[0]);
+  const f = mountSplit(full, false);                    // bear.json failed: drawn from the full read model instead
+  f.release();
+  for (let i = 0; i < 10; i++) await tick();
+  assert.deepEqual(f.mounted.map(b => b.from), ['full']);
+});
+
 // every piece of text a reader would see, except nodes marked translate="no" (data, shown as stored)
 function texts(el, out = []) {
   if (el instanceof Text) { out.push(el.textContent); return out; }

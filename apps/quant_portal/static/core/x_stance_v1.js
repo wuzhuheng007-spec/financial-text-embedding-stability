@@ -823,11 +823,26 @@
   function renderOverview(d) {
     const p = panel('overview'); if (!p) return;
     const cm = closeMap(d), heads = h('div', 'xs-heads'); SHOWN_PANELS.forEach(k => heads.append(headline(d, k, cm)));
-    const history = d.bear_history && globalThis.qqqBearHistory ? globalThis.qqqBearHistory.mount(d.bear_history) : null;
+    // the panel drawn from the small bear.json first is kept as it is (window and selected month included); only when that
+    // request failed is it built from the full read model
+    if (!bearBox && d.bear_history && globalThis.qqqBearHistory) bearBox = globalThis.qqqBearHistory.mount(d.bear_history);
+    const history = bearBox;
     // the two-year monthly sample first; then the recent three-session section: its status (coverage and run times), cards, chart
     p.replaceChildren(...[history, receiptStrip(d), heads, chartBox(d, cm), biasApplies(d) ? biasNote() : null].filter(Boolean));
   }
 
+  // The two-year panel reads its own small file and is drawn at once; the full read model (8-10 s on the server, 10 MB)
+  // follows and fills the rest of the section underneath it.
+  let bearBox = null;
+  const loadBear = () => root.dataset.bearUrl ? fetch(root.dataset.bearUrl, {credentials: 'same-origin', cache: 'no-store'})
+    .then(r => r.ok ? r.json() : null).then(b => {
+      if (!b || !b.bear_history || bearBox || last || !globalThis.qqqBearHistory) return;
+      bearBox = globalThis.qqqBearHistory.mount(b.bear_history);
+      bearBox.dataset.sidecar = b.sidecar_sha256 || '';
+      const o = panel('overview');
+      if (o) o.replaceChildren(bearBox, h('p', 'muted', '近期每三交易日分组与其他面板读取中…'));
+    }).catch(() => {}) : Promise.resolve();
+  loadBear();
   const load = () => fetch(root.dataset.url + (simpleIdentity ? `?identity=${encodeURIComponent(simpleIdentity)}` : ''), {credentials: 'same-origin', cache: 'no-store'}).then(r => { if (!r.ok) throw new Error(String(r.status)); return r.json(); }).then(d => {
     const state = document.getElementById('x-stance-state');
     if (d.state === 'READ_ERROR') { state.textContent = '读取失败'; const o = panel('overview'); if (o) o.replaceChildren(h('p', 'muted', '读取失败')); return; }

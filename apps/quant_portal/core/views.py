@@ -819,6 +819,30 @@ def x_stance_json(request):
 
 
 @login_required
+def x_stance_bear_json(request):
+    """Only the two-year QQQ panel: the small private sidecar beside the store, read fresh on every request, so the page
+    can draw that chart without waiting for the full read model (8-10 s of queue and author summaries on the server).
+    Owner only, never cached; the sha256 names the sidecar version that was read."""
+    if not settings.PERSONAL_MODE or request.user.username != settings.PERSONAL_FEED_OWNER_USERNAME:
+        raise Http404("X stance unavailable")
+    import hashlib
+    import sys
+    from .personal_feed_cache import REPO_ROOT
+    if str(REPO_ROOT) not in sys.path:
+        sys.path.insert(0, str(REPO_ROOT))
+    try:
+        from scripts.x_stance_v1 import store
+        from scripts.x_stance_v1.bear_history_read import read
+        f = store.db_path().parent / "qqq_bear_history.json"
+        blob = f.read_bytes() if f.is_file() and f.stat().st_size <= 100_000 else None
+        data = {"bear_history": read(f) if blob is not None else None,
+                "sidecar_sha256": hashlib.sha256(blob).hexdigest() if blob is not None else None}
+    except Exception as exc:  # noqa: BLE001 - an unreadable sidecar is a status, not a page error
+        data = {"bear_history": None, "state": "READ_ERROR", "error_class": type(exc).__name__}
+    return _no_store(JsonResponse(data))
+
+
+@login_required
 def x_stance_day_json(request):
     """The posts behind one day of one panel, with the check against the stored daily summary. Owner only, read-only."""
     if not settings.PERSONAL_MODE or request.user.username != settings.PERSONAL_FEED_OWNER_USERNAME:

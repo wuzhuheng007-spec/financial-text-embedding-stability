@@ -217,3 +217,57 @@ class DayAndNewsJudgementJsonTests(TestCase):
         self.assertFalse(Path(os.environ["QUANT_NEWS_STANCE_DB"]).exists())
         page = self.client.get(reverse("dashboard")).content.decode()
         self.assertIn('data-xtab="news"', page); self.assertIn("news-stance.json", page); self.assertIn("x-stance/day.json", page)
+
+
+@override_settings(PERSONAL_MODE=True, PERSONAL_FEED_OWNER_USERNAME="owner@example.org")
+class XStanceBearJsonTests(TestCase):
+    """bear.json: only the two-year panel, owner only, never cached, and a newly published sidecar is read at once."""
+    @staticmethod
+    def sidecar():                                                                   # made-up counts, no prices
+        import sys
+        from .personal_feed_cache import REPO_ROOT
+        if str(REPO_ROOT) not in sys.path:
+            sys.path.insert(0, str(REPO_ROOT))
+        from scripts.x_stance_v1.bear_history import months
+        rows = [dict(month=m, hours=6, authors=10, bull=3, bear=2, neutral=4, unknown=1, priceDate=None, close=None) for m in months("2026-11-29")]
+        rows[-1]["bear"] = 0
+        return dict(asOf="2026-11-29", method="s1-bare-author-month-text-review-v1", months=rows, displayCloses={})
+
+    def setUp(self):
+        self.tmp = TemporaryDirectory()
+        os.environ["QUANT_X_STANCE_DB"] = str(Path(self.tmp.name) / "x.sqlite3")
+        users = get_user_model().objects
+        self.owner = users.create_user(username="owner@example.org", email="owner@example.org", password=PASSWORD)
+        self.other = users.create_user(username="other@example.org", email="other@example.org", password=PASSWORD)
+
+    def tearDown(self):
+        os.environ.pop("QUANT_X_STANCE_DB", None); self.tmp.cleanup()
+
+    def get(self):
+        self.client.force_login(self.owner)
+        r = self.client.get(reverse("x_stance_bear_json")); self.assertEqual(r.status_code, 200)
+        self.assertEqual(r["Cache-Control"], "private, no-store")
+        return r.json()
+
+    def test_owner_only(self):
+        self.client.force_login(self.other)
+        self.assertEqual(self.client.get(reverse("x_stance_bear_json")).status_code, 404)
+        self.client.logout()
+        self.assertEqual(self.client.get(reverse("x_stance_bear_json")).status_code, 302)
+
+    def test_missing_sidecar_is_no_panel_and_a_new_one_is_read_on_the_next_request(self):
+        self.assertEqual(self.get(), {"bear_history": None, "sidecar_sha256": None})
+        side = Path(self.tmp.name) / "qqq_bear_history.json"
+        payload = self.sidecar()
+        side.write_text(json.dumps(payload), encoding="utf-8")
+        first = self.get()
+        self.assertEqual(first["bear_history"]["months"][-1]["bear"], 0)
+        self.assertEqual(len(first["sidecar_sha256"]), 64)
+        self.assertNotIn("daily", first)                                             # nothing of the full read model
+        payload["months"][-1]["bear"] = 3                                            # a new release of the sidecar
+        tmp = side.with_suffix(".tmp"); tmp.write_text(json.dumps(payload), encoding="utf-8"); os.replace(tmp, side)
+        second = self.get()
+        self.assertEqual(second["bear_history"]["months"][-1]["bear"], 3)
+        self.assertNotEqual(second["sidecar_sha256"], first["sidecar_sha256"])
+        side.write_text("{damaged", encoding="utf-8")
+        self.assertIsNone(self.get()["bear_history"])

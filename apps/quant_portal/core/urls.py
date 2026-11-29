@@ -11,6 +11,7 @@ urlpatterns = [
     path("news-stance.json", views.news_stance_json, name="news_stance_json"),
     path("x-stance.json", views.x_stance_json, name="x_stance_json"),
     path("x-stance/day.json", views.x_stance_day_json, name="x_stance_day_json"),
+    path("x-stance/bear.json", views.x_stance_bear_json, name="x_stance_bear_json"),
     path("x-stance/vocabulary/", views.x_stance_vocabulary, name="x_stance_vocabulary"),
     path("x-stance/watch/", views.x_stance_watch, name="x_stance_watch"),
     path("research/registry.json", views.research_registry_json, name="research_registry_json"),
