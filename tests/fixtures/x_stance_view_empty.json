@@ -456,5 +456,6 @@
    "input": "topics[market].comparison_asset",
    "detail": "market_pairing_for_this_topic"
   }
- ]
+ ],
+ "bear_history": null
 }

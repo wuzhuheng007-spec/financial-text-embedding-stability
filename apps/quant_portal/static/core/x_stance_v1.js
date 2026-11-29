@@ -510,10 +510,14 @@
     const put = (t, day, c, s_) => { m[`${t}|${day}`] = c; src[`${t}|${day}`] = s_; if (!last[t] || day > last[t]) last[t] = day; };
     if (d.closes) Object.entries(d.closes).forEach(([t, by]) => Object.entries(by || {}).forEach(([day, c]) => put(t, day, c, fill && cut && day > cut ? 'display' : 'research')));
     else (d.returns || []).forEach(r => { if (r.h === 1 && r.anchor_close != null) put(r.topic_id, r.session_date, r.anchor_close, 'research'); });
+    for (const [day, v] of Object.entries(d.bear_history?.displayCloses || {})) {
+      if (m[`qqq|${day}`] == null && Number.isFinite(v) && v > 0) put('qqq', day, v, 'display');
+    }
     return {m, src, last, meta};
   }
   function closeOf(cm, tid, r) {
-    for (const k of [`${tid}|${lastDay(r)}`, `${tid}|${r.window_label}`]) if (cm.m[k] != null) return {v: cm.m[k], src: cm.src[k], reason: null};
+    const key = `${tid}|${lastDay(r)}`;
+    if (cm.m[key] != null) return {v: cm.m[key], src: cm.src[key], reason: null};
     const why = !cm.last[tid] ? 'NO_PRICE_SERIES' : lastDay(r) > cm.last[tid] ? 'AFTER_PRICE_INPUT_END' : 'NO_CLOSE_FOR_SESSION';
     return {v: null, src: null, reason: why};
   }
@@ -576,14 +580,34 @@
     if (up.state === 'STALE') out.push(['数据过期：超过两个周期没有新回执', 'xs-tag-bad']);
     return out;
   }
+  // Two questions, answered apart: how far the data reaches (what the chart can show) and when each job last succeeded.
+  // A round can succeed while classification waits on the offload queue, so "round succeeded" never stands for "up to date".
+  const LAG_HOURS = 6;
+  function lagOf(d) {                                       // classification behind collection: hours between the two, and what waits
+    const up = d.updates || {}, q = (d.queues || {}).recent || {};
+    const col = Date.parse(up.last_successful_collection_at_utc || ''), lab = Date.parse(up.last_label_written_at_utc || '');
+    const hours = isNaN(col) || isNaN(lab) ? null : (col - lab) / 3600e3;
+    return {behind: hours != null && hours > LAG_HOURS && (q.pending || 0) > 0, hours, pending: q.pending, oldest: q.oldest_pending_received_at_utc};
+  }
+  function newestValued(d) {                                // the newest three-session group of the keyword panel that has shares
+    const rows = series(d, 'keyword').rows.filter(hasEq);
+    return rows.length ? rows[rows.length - 1] : null;
+  }
   function receiptStrip(d) {
     const up = d.updates || {state: 'NOT_REPORTED'}, box = h('div', 'card xs-receipt');
-    const chips = h('div', 'xs-fresh'); chips.append(h('strong', null, '更新状态')); outcome(up).forEach(([t, c]) => chips.append(chip(t, c))); box.append(chips);
+    const chips = h('div', 'xs-fresh'); chips.append(h('strong', null, '更新状态')); outcome(up).forEach(([t, c]) => chips.append(chip(t, c)));
+    const lag = lagOf(d);
+    if (lag.behind) chips.append(chip('分类落后于采集：之后采到的帖子还没进图', 'xs-tag-warn'));
+    box.append(chips);
     if (up.state !== 'NOT_REPORTED') {
-      const g = h('div', 'xs-facts');
-      g.append(fact('本轮结束', when(up.round_finished_at_utc)), fact('最后成功运行', when(up.last_successful_update_at_utc)), fact('最后成功采集', when(up.last_successful_collection_at_utc)),
-        fact('最后完成分类', when(up.last_label_written_at_utc)), fact('最后成功汇总', when(up.last_summary_committed_at_utc)), fact('最新可见帖子（发布时间）', when((d.collection || {}).last_post_created_at_utc)));
-      box.append(g);
+      const nv = newestValued(d), cov = h('div', 'xs-facts xs-facts-cover');
+      cov.append(fact('图表最新一组（有占比）', nv ? data(span(nv)) : '—'), fact('最新可见帖子（发布时间）', when((d.collection || {}).last_post_created_at_utc)),
+        fact('待分类帖子', lag.pending == null ? '—' : String(lag.pending)), fact('最早一条待分类帖子（收到时间）', when(lag.oldest)));
+      const run = h('div', 'xs-facts xs-facts-run');
+      run.append(fact('采集', when(up.last_successful_collection_at_utc)), fact('分类并导入标签', when(up.last_label_written_at_utc)),
+        fact('汇总提交', when(up.last_summary_committed_at_utc)), fact('本轮结束', when(up.round_finished_at_utc)));
+      box.append(h('p', 'xs-facts-h', '数据覆盖到'), cov, h('p', 'xs-facts-h', '各环节最后成功'), run);
+      if (lag.behind) box.append(h('p', 'xs-note', '分类在本机 GPU 上分批完成后导入；在那之前，新采到的帖子已经入库，但不进占比和图表。'));
     }
     box.append(h('p', 'fine-print', '时间均为北京时间；鼠标停在时间上可看原始 UTC 记录。'));
     return box;
@@ -636,8 +660,7 @@
       card.append(sl);
     }
     const meta = h('p', 'xs-meta'); meta.append(data(String(n)), h('span', null, ' 位作者'), h('span', null, ' · '), data(String(r.posts_total || 0)), h('span', null, ' 条有效帖子'));
-    if ((r.posts_total || 0) < TARGET_POSTS) meta.append(h('span', null, ' · '), h('span', null, '距每组 500 条还差'), data(` ${TARGET_POSTS - (r.posts_total || 0)}`));
-    card.append(meta, stages(d, r, cm));
+    card.append(meta);
     if (n < LOW) card.append(h('p', 'xs-warn', '作者少于 30 位：几位作者就能改变比例，这里只列票数，不给比例结论。'));
     if (status(r) === 'partial') card.append(h('p', 'xs-note', '这一组还有待分类的帖子：数字是已分类部分的结果，还会变。'));
     const g = h('div', 'xs-split');
@@ -648,7 +671,14 @@
     const prog = h('p', 'xs-line'); prog.append(h('span', 'xs-line-k', '已处理判断'), data(` ${c.classified_or_prefiltered == null ? '—' : c.classified_or_prefiltered} / ${c.matched_posts == null ? '—' : c.matched_posts} `),
       h('span', 'fine-print', '（含有效、无关、分类失败和规则预筛）'), h('span', null, ' · 模型待分类'), data(` ${c.pending == null ? '—' : c.pending}`));
     g.append(prog);
-    card.append(cardDetail(d, r, [g]));
+    // 500 is the owner's per-group coverage target (11-26 audit), counted on admitted posts: after the like floor, the
+    // named-target rule and truncation, including pending, irrelevant and failed ones. It is not a quality gate.
+    const adm = c.matched_posts, goal = h('p', 'xs-line');
+    goal.append(h('span', 'xs-line-k', '覆盖目标：每组 500 条入样帖'), data(` ${adm == null ? '—' : adm} / ${TARGET_POSTS} `));
+    if (adm != null && adm < TARGET_POSTS) goal.append(h('span', null, '还差'), data(` ${TARGET_POSTS - adm} `));
+    goal.append(h('span', 'fine-print', '（入样帖含待分类、无关和分类失败；这是采集覆盖目标，不是质量门槛）'));
+    g.append(goal);
+    card.append(cardDetail(d, r, [stages(d, r, cm), g]));
     return card;
   }
   function slotInfo(r, p, sx) {                                  // the line under the chart for the selected group
@@ -704,6 +734,17 @@
       g.addEventListener('click', () => onPick(i, false));
       slots.push(g); svg.append(g);
     });
+    if (!shifts) {
+      let prior = null;
+      for (const [i, row] of rows.entries()) {
+        const value = eqOf(row).bearish;
+        if (!Number.isFinite(value)) { prior = null; continue; }
+        const x = L + (i + 0.5) * bw, y = bb - value * (bb - bt);
+        if (prior) svg.append(s('line', {x1: prior.x, y1: prior.y, x2: x, y2: y, class: 'qb-recent-bear', 'pointer-events':'none'}));
+        svg.append(s('circle', {cx:x, cy:y, r:2, class:'qb-recent-point', 'pointer-events':'none'}));
+        prior = {x,y};
+      }
+    }
     svg.append(s('rect', {x: L, y: pt - 8, width: W - L - R, height: pb - pt + 16, rx: 4, class: 'xs-c-strip'}));
     const pts = prices.map((p, i) => ({x: L + i * bw + bw / 2, ...p})), have = pts.filter(p => p.v != null);
     let gaps = false, display = false, dashed = false, research = false;
@@ -727,7 +768,7 @@
   }
   function chartBox(d, cm) {
     const box = h('section', 'card section xs-primary'), top = h('div', 'section-head');
-    top.append(h('h3', null, 'QQQ：作者占比、作者数与收盘价'), scopeBar()); box.append(top);
+    top.append(h('h3', null, 'QQQ 近期每三交易日分组：作者占比、作者数与收盘价'), scopeBar()); box.append(top);
     const pn = panelDaily(d, scope);
     if (scope !== 'keyword' && !pn.available) { box.append(h('p', 'muted', '还没有导入重点作者名单。')); return box; }
     const {kind, rows} = series(d, scope);
@@ -753,7 +794,7 @@
       key.append(up, dn, h('span', 'xs-key-i', '柱上数字：作者数'), h('span', 'xs-key-i', '–：之前不足 3 组或作者少于 30 位'));
     } else {
       for (const k of ['bullish', 'neutral', 'bearish']) { const it = h('span', 'xs-key-i'); it.append(h('i', `xs-sw xs-${k}`), h('span', null, STATE[k])); key.append(it); }
-      key.append(h('span', 'xs-key-i', '柱上数字：作者数'), h('span', 'xs-key-i', '浅色柱：作者少于 30 位'), h('span', 'xs-key-i', '数字后的 *：分类未完成'));
+      key.append(h('span', 'xs-key-i', '红色折线：本组看空占比（每人一票）'), h('span', 'xs-key-i', '柱上数字：作者数'), h('span', 'xs-key-i', '浅色柱：作者少于 30 位'), h('span', 'xs-key-i', '数字后的 *：分类未完成'));
     }
     const kr = h('span', 'xs-key-i'); kr.append(h('i', 'xs-sw-line'), h('span', null, '实线和实心点：复权研究收盘价（USD）')); key.append(kr);
     if (chart.display) { const kd = h('span', 'xs-key-i'); kd.append(h('i', 'xs-sw-line xs-sw-dash'), h('span', null, '虚线和空心点：未复权展示收盘价（USD，只画图）')); key.append(kd); }
@@ -782,7 +823,9 @@
   function renderOverview(d) {
     const p = panel('overview'); if (!p) return;
     const cm = closeMap(d), heads = h('div', 'xs-heads'); SHOWN_PANELS.forEach(k => heads.append(headline(d, k, cm)));
-    p.replaceChildren(...[receiptStrip(d), heads, biasApplies(d) ? biasNote() : null, chartBox(d, cm)].filter(Boolean));     // only next to real shares from the reviewed classifier
+    const history = d.bear_history && globalThis.qqqBearHistory ? globalThis.qqqBearHistory.mount(d.bear_history) : null;
+    // the two-year monthly sample first; then the recent three-session section: its status (coverage and run times), cards, chart
+    p.replaceChildren(...[history, receiptStrip(d), heads, chartBox(d, cm), biasApplies(d) ? biasNote() : null].filter(Boolean));
   }
 
   const load = () => fetch(root.dataset.url + (simpleIdentity ? `?identity=${encodeURIComponent(simpleIdentity)}` : ''), {credentials: 'same-origin', cache: 'no-store'}).then(r => { if (!r.ok) throw new Error(String(r.status)); return r.json(); }).then(d => {

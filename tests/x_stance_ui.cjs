@@ -24,6 +24,71 @@ class El {
 }
 class Text { constructor(t) { this.textContent = String(t); } }
 
+class ChartElement extends El {
+  child(tag) { const e = new ChartElement(tag); this.append(e); return e; }
+  createTHead() { return this.child('thead'); }
+  createTBody() { return this.child('tbody'); }
+  insertRow() { return this.child('tr'); }
+  insertCell() { return this.child('td'); }
+  focus() { this.focused = true; }
+  querySelector() { return this.all(e => e.attrs.tabindex === '0')[0]; }
+}
+function bearChart(payload, {lang = 'zh', mobile = false} = {}) {
+  const document = {documentElement: {dataset: {language: lang}, lang}, createElement: t => new ChartElement(t),
+    createElementNS: (_, t) => new ChartElement(t), createTextNode: t => new Text(t)};
+  const window = {matchMedia: () => ({matches: mobile})};
+  vm.runInNewContext(fs.readFileSync(path.join(core, 'qqq_bear_history.js'), 'utf8'), {window, document});
+  const chart = window.qqqBearHistory.mount(payload);
+  const one = cls => chart.all(e => e.className === cls)[0];
+  return {chart, metrics: () => one('qb-metrics').textContent, counts: () => one('qb-counts').textContent, select: chart.all(e => e.tagName === 'select')[0],
+    points: () => chart.all(e => e.attrs.role === 'button'), svgOf: () => one('qb-scroll').children[0], api: window.qqqBearHistory};
+}
+const SYNTH = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures/qqq_bear_history_synthetic.json'), 'utf8'));
+
+test('two-year chart: eligible denominator, signed change in points, explicit month selection (synthetic, zh / en, phone / desktop)', () => {
+  for (const lang of ['zh', 'en']) for (const mobile of [true, false]) {
+    const c = bearChart(SYNTH, {lang, mobile}), unit = lang === 'zh' ? ' 个百分点' : ' pp';
+    assert.equal(c.points().length, 24);
+    assert.match(c.metrics(), /0 \/ 10/);                       // latest month: 0 bearish of 10 eligible
+    assert.match(c.metrics(), /0\.0%/);                          // eligible authors and no bearish vote is 0 %, not missing
+    assert.ok(c.metrics().includes('-33.3' + unit), c.metrics());
+    assert.match(c.metrics(), /33\.3%/);                         // the previous month's share is shown
+    for (const k of ['mouseover', 'mouseenter', 'mousemove', 'pointerover', 'scroll', 'wheel']) assert.equal(c.points()[22].listeners[k], undefined);
+    c.points()[22].listeners.click();
+    assert.match(c.metrics(), /4 \/ 12/); assert.match(c.metrics(), /33\.3%/);
+    assert.match(c.counts(), lang === 'zh' ? /看多 2 · 看空 4 · 中性 6 · 排除 4/ : /bullish 2 · bearish 4 · neutral 6 · excluded 4/);
+    c.points()[22].listeners.keydown({key: 'Home', preventDefault() {}});
+    assert.equal(c.select.selectedIndex, 0);
+    c.points()[0].listeners.keydown({key: 'ArrowRight', preventDefault() {}});
+    assert.equal(c.select.selectedIndex, 1);
+    assert.equal(c.chart.all(e => e.tagName === 'tr').length, 25);
+    if (lang === 'en') assert.deepEqual(texts(c.chart).filter(s => han.test(s)), []);
+  }
+});
+
+test('two-year chart: a month with no eligible author has no share, breaks the line, and empties both changes around it', () => {
+  const c = bearChart(SYNTH), i = SYNTH.months.findIndex(r => r.month === '2025-03');
+  assert.equal(c.api.share(SYNTH.months[i], 'bear'), null);
+  assert.equal(c.api.change(SYNTH.months, i), null);
+  assert.equal(c.api.change(SYNTH.months, i + 1), null);          // the next month is not compared with the month before the gap
+  c.points()[i].listeners.click();
+  assert.match(c.metrics(), /缺值（有效作者为 0）/); assert.match(c.metrics(), /0 \/ 0/);
+  c.points()[i + 1].listeners.click();
+  assert.match(c.metrics(), /较上月—/);
+  const xs = c.svgOf().all(e => e.tagName === 'line' && e.attrs.class === 'qb-bear').map(l => [Number(l.attrs.x1), Number(l.attrs.x2)]);
+  const gapX = c.svgOf().all(e => e.attrs.role === 'button')[i];
+  const mid = Number(gapX.attrs.x) + Number(gapX.attrs.width) / 2;
+  assert.ok(!xs.some(([a, b]) => a < mid && b > mid), 'the bear line must not bridge the empty month');
+  assert.equal(xs.length, 24 - 1 - 2);                             // 23 joins, minus the two that touch the empty month
+});
+
+test('two-year chart: a month without an eligible price leaves the price line broken, never a neighbour price', () => {
+  const c = bearChart(SYNTH), i = SYNTH.months.findIndex(r => r.month === '2025-06');
+  c.points()[i].listeners.click();
+  assert.match(c.metrics(), /收盘价 · —\s*—/);
+  assert.equal(c.svgOf().all(e => e.tagName === 'circle' && e.attrs.class === 'qb-price').length, 23);
+});
+
 function mount(payload) {
   const root = new El('section'); root.dataset.url = '/x-stance.json';
   const state = new El('span');
@@ -262,8 +327,9 @@ test('overview cards: sample, period, authors and evidence, with stage tags next
   assert.strictEqual(cards(ov).length, 2);                                                                                                    // keyword and combined; the watched-author card is gone
   const k = allText(kw);
   for (const need of ['关键词检索采到', '最新一组（三个交易日）', '2026-11-20 – 2026-11-24', '分类未完成，占比还会变', '按作者（每人一票）', '按有效帖子（每帖一次）', '已处理判断', '模型待分类',
-    '覆盖不全', '分类未完成', '行情不完整', '模型未人工验证', '距每组 500 条还差', '详情：票数、进度、模型与时间', 'synthetic-model', '看空较之前', '组均值']) assert.ok(k.includes(need), `keyword card lacks ${need}`);
+    '覆盖不全', '分类未完成', '行情不完整', '模型未人工验证', '覆盖目标：每组 500 条入样帖', '不是质量门槛', '详情：票数、进度、模型与时间', 'synthetic-model', '看空较之前', '组均值']) assert.ok(k.includes(need), `keyword card lacks ${need}`);
   const r = DEID().daily.at(-1), c = r.classification;
+  if (c.matched_posts < 500) assert.ok(dataOf(kw).includes(`${c.matched_posts} / 500`) && dataOf(kw).includes(String(500 - c.matched_posts)), 'the 500 target is counted on admitted posts, not valid posts');
   assert.ok(dataOf(kw).includes(`${c.classified_or_prefiltered} / ${c.matched_posts}`) && dataOf(kw).includes(String(c.pending)));          // processed judgements, numerator and denominator, and the true model queue
   assert.ok(dataOf(kw).some(v => v.startsWith(`${(r.shares_equal_weight.bullish * 100).toFixed(1)}% (${r.accounts.bullish})`)));            // by author: share and real votes
   assert.ok(dataOf(kw).some(v => v.startsWith(`${(r.shares_by_post.bullish * 100).toFixed(1)}% (${r.posts.bullish})`)));                  // by valid post, listed apart
@@ -344,6 +410,35 @@ test('overview receipt: a FRESH receipt of a failed or partial round, a provider
   }
   const ui = await mount(DEID()), rec = ui.panel('overview').all(e => e.className === 'card xs-receipt')[0];
   assert.ok(dataOf(rec).includes('2026-11-26 10:28') && rec.all(() => true).some(e => e.dataset.utc === '2026-11-26T02:28:00Z'));            // Beijing time shown, UTC kept
+});
+
+test('overview receipt: a succeeded round with classification far behind collection says so, and coverage is told apart from run times', async () => {
+  const d = DEID();
+  d.updates = {...d.updates, ok: true, stage_exits: {collect: 0, build: 0, export: 0}, last_successful_collection_at_utc: '2026-11-29T02:23:02Z',
+    last_label_written_at_utc: '2026-11-27T12:24:48Z', last_summary_committed_at_utc: '2026-11-28T12:25:24Z'};
+  d.queues = {recent: {pending: 1758, oldest_pending_received_at_utc: '2026-11-25T12:21:23Z'}};
+  let ui = await mount(d), rec = ui.panel('overview').all(e => e.className === 'card xs-receipt')[0], rt = texts(rec).join('|');
+  for (const w of ['本轮成功', '分类落后于采集', '数据覆盖到', '各环节最后成功', '图表最新一组（有占比）', '待分类帖子', '分类并导入标签']) assert.ok(rt.includes(w), `receipt lacks ${w}`);
+  assert.ok(dataOf(rec).includes('1758') && dataOf(rec).includes('2026-11-27 20:24') && dataOf(rec).includes('2026-11-29 10:23'));
+  assert.deepStrictEqual(leftChinese(ui), []);
+  d.updates.last_label_written_at_utc = '2026-11-29T01:00:00Z';                  // labels within the lag window: no warning
+  ui = await mount(d); rt = texts(ui.panel('overview').all(e => e.className === 'card xs-receipt')[0]).join('|');
+  assert.ok(!rt.includes('分类落后于采集'));
+});
+
+test('overview chart: a group is priced only at its own last session; the monthly sidecar fills a missing display close, never a neighbour day', async () => {
+  const d = DEID();
+  const rows = d.daily.filter(r => r.topic_id === 'qqq' && r.lang_scope === 'all').sort((a, b) => a.window_label < b.window_label ? -1 : 1);
+  const lastRow = rows.at(-1), day = (lastRow.group_sessions || [lastRow.window_label]).at(-1);
+  d.closes = d.closes || {}; d.closes.qqq = {...(d.closes.qqq || {})}; delete d.closes.qqq[day]; delete d.closes.qqq[lastRow.window_label];
+  const earlier = Object.keys(d.closes.qqq).sort().filter(x => x < day);
+  if (!earlier.length) d.closes.qqq['2020-01-02'] = 99.5;                           // a neighbour close exists before the group
+  const pickText = ui => texts(ui.panel('overview').all(e => e.className === 'xs-pick')[0]).join('|') + dataOf(ui.panel('overview').all(e => e.className === 'xs-pick')[0]);
+  let ui = await mount(d);
+  assert.ok(pickText(ui).includes('缺价'), 'no close at the last session: missing, and no neighbour close stands in');
+  d.bear_history = {displayCloses: {[day]: 600.0, '2099-01-01': 1}};               // the chart panel itself needs its module; the close join does not
+  ui = await mount(d);
+  assert.ok(pickText(ui).includes('600.00') && pickText(ui).includes('未复权展示收盘价'), 'the exact-day display close from the sidecar is used and labelled');
 });
 
 test('watched authors: a failed classification is named as such, never as neutral or "could not be judged"', async () => {
