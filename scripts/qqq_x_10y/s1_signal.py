@@ -187,6 +187,10 @@ def funnel(units: list[dict], sets: dict, ust: dict, att: Attributor, labels: di
         lab = [{"signal_day": t, "author_id": author_id(p), "label_class": labels[i]} for i, p in posts.items()
                if i in labels and author_id(p)]
         labelled = sum(1 for i in posts if i in labels)
+        by_author = defaultdict(list)
+        for x in lab:
+            by_author[x["author_id"]].append(x["label_class"])
+        votes = {a: v for a, v in ((a, SE.author_vote(c)) for a, c in by_author.items()) if v}
         pB = pS = pN = None
         if labelled:
             row = SE.daily(lab).get(t, {}); pB, pS, pN = row.get("B", 0), row.get("S", 0), row.get("N", 0)
@@ -207,7 +211,8 @@ def funnel(units: list[dict], sets: dict, ust: dict, att: Attributor, labels: di
                             "sample_days": len(r["sample_days"]), "parts": "+".join(sorted(r["parts"])), "posts": len(posts),
                             "known_authors": len(au), "upper_bound_reaches_10": len(au) >= MIN_DIRECTIONAL,
                             "pages_complete": pages_ok, "labels_complete": labels_ok, "posts_labelled": labelled,
-                            "prov_B": pB, "prov_S": pS, "prov_N": pN, "B": fB, "S": fS, "N": fN, "status": status})
+                            "prov_B": pB, "prov_S": pS, "prov_N": pN, "B": fB, "S": fS, "N": fN, "status": status,
+                            "_votes": votes})                  # {author: vote}, in memory only (never written out)
     n_plan_days = len({u["day"] for u in units if first <= u["month"] <= last})
     allp = {}
     for r in day_rows.values():

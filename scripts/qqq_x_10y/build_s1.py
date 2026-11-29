@@ -156,7 +156,8 @@ def main(argv=None):
         with open(pub / name, "w", newline="", encoding="utf-8") as f:
             if not rows:
                 f.write(""); return
-            wr = csv.DictWriter(f, list(rows[0].keys())); wr.writeheader(); [wr.writerow({k: PS.na(v) for k, v in r.items()}) for r in rows]
+            keys = [k for k in rows[0].keys() if not k.startswith("_")]        # "_" fields (author votes) stay in memory
+            wr = csv.DictWriter(f, keys); wr.writeheader(); [wr.writerow({k: PS.na(r.get(k)) for k in keys}) for r in rows]
     wins = windows(req, ust); w("s1_windows.csv", wins)
     for by in ("year", "month"):
         ag = PS.aggregate(units, sets, ust, by); w(f"s1_by_{by}.csv", [{by: k, **v} for k, v in ag.items()])
