@@ -40,6 +40,33 @@
   },
   "trading_days_in_range": 775
  },
+ "tier_engaged": {
+  "protocol": "qqq-x-10y-s1-tier-engaged-v1",
+  "rule": "likeCount >= 10 or author followers >= 5000",
+  "counts_as_of": "fetch time (2026-11), not the post date",
+  "role": "extra layer; the main sample is unchanged",
+  "funnel_2016_12_2019_12": {
+   "planned_sample_days": 148,
+   "planned_hours": 888,
+   "paired_complete_hours": 0,
+   "bare_complete_hours": 327,
+   "cash_complete_hours": 0,
+   "truncated_hours": 0,
+   "dedup_main_posts": 1244,
+   "known_authors": 279,
+   "posts_missing_author": 0,
+   "posts_labelled": 0,
+   "signal_days_touched": 249,
+   "signal_days_upper_bound_reaches_10": 33,
+   "signal_days_by_status": {
+    "MEETS_10": 0,
+    "BELOW_10_OBSERVED": 0,
+    "MISSING_PAGES": 249,
+    "MISSING_LABELS": 0
+   },
+   "trading_days_in_range": 775
+  }
+ },
  "design_signal_windows_2016_12_2026_11": {
   "signal_windows": 2511,
   "windows_with_non_trading_hours": 548,

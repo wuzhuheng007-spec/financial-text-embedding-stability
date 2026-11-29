@@ -23,6 +23,12 @@ vote per author, majority, tie neutral). Status, in this order:
   MISSING_PAGES         some planned hour not COMPLETE for both queries (not run, failed, truncated) and not decided above
   MISSING_LABELS        pages complete, 10 or more known authors, but labels missing
 Before classification the reachable upper bound is "known authors >= 10"; only labels give the real count.
+
+Extra tier ENGAGED (protocol qqq-x-10y-s1-tier-engaged-v1, added 2026-11-29 at the owner's request; an added layer, never a
+replacement of the main sample): a main-sample post that has likeCount >= 10, or whose author has followers >= 5000.
+Both counts are as returned at fetch time (2026-11), not as of the post's date, so for old posts they carry hindsight:
+likes keep accruing and accounts grow. A missing count is treated as 0 and the posts with a missing follower field are
+counted apart. The tier is built only from pages already fetched; it adds no request.
 """
 from __future__ import annotations
 
@@ -37,6 +43,50 @@ from . import sentiment as SE
 ET = ZoneInfo("America/New_York")
 PROTOCOL = "qqq-x-10y-s1-signal-v1"
 MIN_DIRECTIONAL = 10
+TIER_PROTOCOL = "qqq-x-10y-s1-tier-engaged-v1"
+TIER_MIN_LIKES, TIER_MIN_FOLLOWERS = 10, 5000
+
+
+def _num(v):
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def engagement(t: dict) -> dict:
+    """likes, followers (None when the field is missing) and which conditions of the ENGAGED tier hold."""
+    a = t.get("author") if isinstance(t.get("author"), dict) else {}
+    lk, fo = _num(t.get("likeCount")), _num(a.get("followers"))
+    by_l, by_f = (lk or 0) >= TIER_MIN_LIKES, (fo or 0) >= TIER_MIN_FOLLOWERS
+    return {"likes": lk, "followers": fo, "by_likes": by_l, "by_followers": by_f, "engaged": by_l or by_f}
+
+
+def tier_sets(sets: dict) -> dict:
+    """The same per-unit sets with MAIN kept only for ENGAGED posts; unit statuses are unchanged (a slice stays COMPLETE)."""
+    return {k: (v if v is None else {**v, "MAIN": {i: t for i, t in v["MAIN"].items() if engagement(t)["engaged"]}})
+            for k, v in sets.items()}
+
+
+def tier_by_year(units: list[dict], sets: dict, ust: dict) -> list[dict]:
+    """Per year over COMPLETE units (either query, deduplicated): main posts and authors against the ENGAGED tier."""
+    from .probe_summary import author_id
+    by = defaultdict(dict)
+    for u in units:
+        if ust.get(u["unit_id"], ("",))[0] == "COMPLETE" and sets.get(u["unit_id"]):
+            by[u["month"][:4]].update(sets[u["unit_id"]]["MAIN"])
+    rows = []
+    for y, posts in sorted(by.items()):
+        e = {i: engagement(t) for i, t in posts.items()}
+        keep = [i for i in posts if e[i]["engaged"]]
+        rows.append({"year": y, "main_posts": len(posts), "main_known_authors": len({author_id(t) for t in posts.values()} - {None}),
+                     "engaged_posts": len(keep), "engaged_known_authors": len({author_id(posts[i]) for i in keep} - {None}),
+                     "by_likes_10": sum(x["by_likes"] for x in e.values()), "by_followers_5000": sum(x["by_followers"] for x in e.values()),
+                     "by_both": sum(x["by_likes"] and x["by_followers"] for x in e.values()),
+                     "followers_field_missing": sum(x["followers"] is None for x in e.values()),
+                     "likes_field_missing": sum(x["likes"] is None for x in e.values()),
+                     "engaged_share": round(len(keep) / len(posts), 4) if posts else None})
+    return rows
 
 
 class Attributor:

@@ -70,3 +70,38 @@ def test_funnel_maps_after_close_slices_to_the_next_signal_day_and_sorts_statuse
     lab["p7"] = "neutral"
     r = {x["signal_day"]: x for x in G.funnel(us, sets, ust, A, labels=lab)[2]}["2017-03-01"]
     assert (r["B"] + r["S"], r["status"]) == (9, "BELOW_10_OBSERVED")
+
+
+def _tw(i, a, likes=None, fol=None):
+    au = {"id": a}
+    if fol is not None:
+        au["followers"] = fol
+    t = {"id": i, "author": au}
+    if likes is not None:
+        t["likeCount"] = likes
+    return t
+
+
+def test_engaged_tier_is_likes_10_or_followers_5000_with_missing_counts_as_zero():
+    e = G.engagement
+    assert e(_tw("a", "x", 10, 0))["engaged"] and e(_tw("a", "x", 0, 5000))["engaged"] and e(_tw("a", "x", 10, 5000))["engaged"]
+    assert not e(_tw("a", "x", 9, 4999))["engaged"]
+    m = e(_tw("a", "x")); assert (m["likes"], m["followers"], m["engaged"]) == (None, None, False)
+    assert e(_tw("a", "x", "12", None))["engaged"] and not e({"id": "a", "author": None, "likeCount": 3})["engaged"]
+
+
+def test_engaged_tier_filters_posts_only_and_keeps_unit_status_and_the_main_sample():
+    us = _units("2018-05-01", [10])
+    ub, uc = (u["unit_id"] for u in us)
+    main = {"p1": _tw("p1", "a1", 10, 5000), "p2": _tw("p2", "a2", 0, 6000), "p3": _tw("p3", "a3", 3, 100), "p4": _tw("p4", "a4")}
+    sets = {ub: {"MAIN": dict(main)}, uc: {"MAIN": {"p1": main["p1"], "p3": main["p3"]}}}
+    ust = {ub: ("COMPLETE", 1, None), uc: ("COMPLETE", 1, None)}
+    ts = G.tier_sets(sets)
+    assert set(ts[ub]["MAIN"]) == {"p1", "p2"} and set(ts[uc]["MAIN"]) == {"p1"} and set(sets[ub]["MAIN"]) == set(main)
+    s0, _, g0 = G.funnel(us, sets, ust, A, first="2018-01", last="2018-12")
+    s1, _, g1 = G.funnel(us, ts, ust, A, first="2018-01", last="2018-12")
+    assert (s0["dedup_main_posts"], s1["dedup_main_posts"]) == (4, 2) and s1["paired_complete_hours"] == s0["paired_complete_hours"] == 1
+    assert g1[0]["status"] == "BELOW_10_OBSERVED" and g1[0]["known_authors"] == 2
+    r = G.tier_by_year(us, sets, ust)[0]
+    assert (r["main_posts"], r["engaged_posts"], r["by_likes_10"], r["by_followers_5000"], r["by_both"]) == (4, 2, 1, 2, 1)
+    assert (r["followers_field_missing"], r["likes_field_missing"], r["engaged_known_authors"]) == (1, 1, 2)

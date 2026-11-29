@@ -10,6 +10,8 @@ Remaining-cost estimate (stated as an estimate, not a bill): per year, remaining
 requests of that year's COMPLETE S1 units of the same query; where a query has no S1 unit yet ($QQQ before its pass),
 the bare mean of that year times the probe's cash/bare credit ratio of that year (main and calibration plans, units
 COMPLETE on both sides of a pair).
+Extra tier ENGAGED (s1_signal.TIER_PROTOCOL): the funnel and query-gain tables again on posts with >= 10 likes or an
+author with >= 5000 followers, as fetched; written as s1_tier_engaged_*.csv next to the main-sample tables.
 """
 from __future__ import annotations
 
@@ -165,27 +167,44 @@ def main(argv=None):
         ph = {r["date"]: r["phase"] for r in csv.DictReader(open(a.regimes, encoding="utf-8"))}
         for r in fsig:
             r["phase"] = ph.get(r["signal_day"], "NO_PRICE_DAY")
+    ph = {r["date"]: r["phase"] for r in csv.DictReader(open(a.regimes, encoding="utf-8"))} if a.regimes else {}
     w("s1_funnel_2016_2019_signal_days.csv", fsig)
-    tab = defaultdict(lambda: defaultdict(int))
-    for r in fsig:
-        k = (r["signal_day"][:4], r.get("phase", "NA"))
-        tab[k]["signal_days"] += 1; tab[k]["upper_bound_reaches_10"] += r["upper_bound_reaches_10"]
-        tab[k]["meets_10"] += r["status"] == "MEETS_10"; tab[k][f"status_{r['status'].lower()}"] += 1
     keys = ["signal_days", "upper_bound_reaches_10", "meets_10", "status_meets_10", "status_below_10_observed", "status_missing_pages", "status_missing_labels"]
-    w("s1_funnel_2016_2019_by_year_phase.csv", [{"year": y, "phase": p, **{k: tab[(y, p)][k] for k in keys}} for (y, p) in sorted(tab)])
+
+    def year_phase(rows):
+        tab = defaultdict(lambda: defaultdict(int))
+        for r in rows:
+            k = (r["signal_day"][:4], r.get("phase", "NA"))
+            tab[k]["signal_days"] += 1; tab[k]["upper_bound_reaches_10"] += r["upper_bound_reaches_10"]
+            tab[k]["meets_10"] += r["status"] == "MEETS_10"; tab[k][f"status_{r['status'].lower()}"] += 1
+        return [{"year": y, "phase": p, **{k: tab[(y, p)][k] for k in keys}} for (y, p) in sorted(tab)]
+    w("s1_funnel_2016_2019_by_year_phase.csv", year_phase(fsig))
+    # extra tier ENGAGED (likes >= 10 or author followers >= 5000, counts as fetched): the same tables, main sample untouched
+    tsets = G.tier_sets(sets)
+    w("s1_tier_engaged_by_year.csv", G.tier_by_year(units, sets, ust))
+    w("s1_tier_engaged_query_gain_by_year.csv", query_gain(units, tsets, ust))
+    ts_, tdays, tsig = G.funnel(units, tsets, ust, att, labels)
+    for r in tsig:
+        if ph:
+            r["phase"] = ph.get(r["signal_day"], "NO_PRICE_DAY")
+    w("s1_tier_engaged_funnel_2016_2019_sample_days.csv", tdays)
+    w("s1_tier_engaged_funnel_2016_2019_signal_days.csv", tsig)
+    w("s1_tier_engaged_funnel_2016_2019_by_year_phase.csv", year_phase(tsig))
     design = G.design_parts(att, date(2016, 12, 1), date(2026, 11, 27))
     cpub, cpriv = case(units, sets, ust, att, a.snapshot)
     # private: every MAIN post of a COMPLETE unit with its signal day and part
     with open(prv / "s1_posts_signal_private.csv", "w", newline="", encoding="utf-8") as f:
-        wr = csv.writer(f); wr.writerow(["post_id", "author_id", "unit_id", "created_utc", "signal_day", "part"])
+        wr = csv.writer(f); wr.writerow(["post_id", "author_id", "unit_id", "created_utc", "signal_day", "part",
+                                         "likes_at_fetch", "followers_at_fetch", "tier_engaged"])
         seen = set()
         for u in units:
             s = sets.get(u["unit_id"])
             for pid, t in (s["MAIN"].items() if s else ()):
                 if pid in seen:
                     continue
-                seen.add(pid); x = att.assign(PS.created(t))
-                wr.writerow([pid, PS.author_id(t) or "", u["unit_id"], PS.created(t).strftime("%Y-%m-%dT%H:%M:%SZ"), x["signal_day"], x["part"]])
+                seen.add(pid); x = att.assign(PS.created(t)); e = G.engagement(t)
+                wr.writerow([pid, PS.author_id(t) or "", u["unit_id"], PS.created(t).strftime("%Y-%m-%dT%H:%M:%SZ"), x["signal_day"], x["part"],
+                             PS.na(e["likes"]), PS.na(e["followers"]), int(e["engaged"])])
     (prv / "s1_case_private.json").write_text(json.dumps(cpriv, indent=1, default=str), encoding="utf-8")
     st = defaultdict(lambda: defaultdict(int))
     for u in units:
@@ -195,7 +214,11 @@ def main(argv=None):
             "reserved_open": sum(1 for r in req if r[2] == "RESERVED"), "non_ok_requests": sum(1 for r in req if r[2] not in ("OK", "RESERVED")),
             "remaining_estimate_credits": sum(r["est_credits_left"] or 0 for r in rem),
             "remaining_estimate_requests": sum(r["est_requests_left"] or 0 for r in rem),
-            "funnel_2016_12_2019_12": fs, "design_signal_windows_2016_12_2026_11": design, "worked_case": cpub,
+            "funnel_2016_12_2019_12": fs,
+            "tier_engaged": {"protocol": G.TIER_PROTOCOL, "rule": f"likeCount >= {G.TIER_MIN_LIKES} or author followers >= {G.TIER_MIN_FOLLOWERS}",
+                             "counts_as_of": "fetch time (2026-11), not the post date", "role": "extra layer; the main sample is unchanged",
+                             "funnel_2016_12_2019_12": ts_},
+            "design_signal_windows_2016_12_2026_11": design, "worked_case": cpub,
             "labels_supplied": len(labels)}
     (pub / "s1_summary.json").write_text(json.dumps(summ, indent=1, default=str), encoding="utf-8")
     print(json.dumps(summ, indent=1, default=str)[:6000])
