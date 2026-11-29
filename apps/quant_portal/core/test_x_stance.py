@@ -264,10 +264,10 @@ class XStanceBearJsonTests(TestCase):
         self.assertEqual(first["bear_history"]["months"][-1]["bear"], 0)
         self.assertEqual(len(first["sidecar_sha256"]), 64)
         self.assertNotIn("daily", first)                                             # nothing of the full read model
-        payload["months"][-1]["bear"] = 3                                            # a new release of the sidecar
+        payload["months"][-1]["bear"] = 2                                            # a new release of the sidecar (10 votes, 10 authors)
         tmp = side.with_suffix(".tmp"); tmp.write_text(json.dumps(payload), encoding="utf-8"); os.replace(tmp, side)
         second = self.get()
-        self.assertEqual(second["bear_history"]["months"][-1]["bear"], 3)
+        self.assertEqual(second["bear_history"]["months"][-1]["bear"], 2)
         self.assertNotEqual(second["sidecar_sha256"], first["sidecar_sha256"])
         side.write_text("{damaged", encoding="utf-8")
         self.assertIsNone(self.get()["bear_history"])
