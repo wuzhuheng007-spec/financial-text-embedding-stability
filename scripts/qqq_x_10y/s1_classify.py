@@ -336,6 +336,17 @@ def score_rows(key: list[dict], strata: list[dict], r1: dict, r2: dict, adj: dic
             "pool_share_covered_by_comparable_strata": round(w_cov / tot, 4) if tot else None,
             "strata": len(pool), "strata_complete": sum(acc.get(c, {}).get("status") == "COMPLETE" for c in pool),
             "strata_partial": sum(acc.get(c, {}).get("status") == "PARTIAL" for c in pool)}
+    # bearish on its own (the drill suggested the model reads bearish posts as bullish): counts from the human side
+    # (recall) and the model side (precision), blind sample only, human labels only (both reviewers, or adjudicated)
+    hb = {m: conf[("bearish", m)] for m in MODEL_CLASSES}
+    mb = sum(conf[(h, "bearish")] for h in REVIEW_CLASSES)
+    summ["bearish"] = {"human_bearish": sum(hb.values()), "model_correct": hb["bearish"],
+                       "model_said_bullish": hb["bullish"], "model_said_neutral": hb["neutral"], "model_said_irrelevant": hb["irrelevant"],
+                       "model_said_cannot_tell": hb["cannot_tell"], "model_failed": hb["failure"], "model_unlabelled": hb["unlabelled"],
+                       "model_bearish": mb, "model_bearish_human_not_bearish": mb - hb["bearish"],
+                       "recall": round(hb["bearish"] / sum(hb.values()), 3) if sum(hb.values()) else None,
+                       "precision": round(hb["bearish"] / mb, 3) if mb else None,
+                       "basis": "blind sample only, unweighted; denominator of recall = posts the humans call bearish; of precision = posts the model calls bearish"}
     return rows, confusion, summ
 
 

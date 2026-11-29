@@ -39,3 +39,16 @@ def test_disagreement_needs_adjudication_confusion_matrix_and_pool_weights():
     assert summ["raw_agreement_blind_sample_only"] == 0.75                    # 12 / 16, equal-size strata
     assert summ["weighted_agreement_s1_estimate"] == 0.9                      # 0.8 * 1.0 + 0.2 * 0.5
     assert n[("ALL", "ALL")]["planned"] == 16
+
+
+def test_bearish_recall_and_precision_name_where_the_missed_bearish_posts_went():
+    key, strata = _pack()
+    human = {f"D{i}": "bearish" for i in range(8)} | {f"N{i}": "neutral" for i in range(8)}
+    model = ({"DRAWDOWN-0": "bearish", "DRAWDOWN-1": "bearish", "DRAWDOWN-2": "bullish", "DRAWDOWN-3": "bullish", "DRAWDOWN-4": "bullish",
+              "DRAWDOWN-5": "neutral", "DRAWDOWN-6": "irrelevant", "DRAWDOWN-7": "failure"}
+             | {f"NARROW-{i}": ("bearish" if i == 0 else "neutral") for i in range(8)})
+    b = SC.score_rows(key, strata, human, dict(human), {}, model)[2]["bearish"]
+    assert (b["human_bearish"], b["model_correct"], b["model_said_bullish"], b["model_said_neutral"], b["model_said_irrelevant"], b["model_failed"]) == (8, 2, 3, 1, 1, 1)
+    assert (b["model_bearish"], b["model_bearish_human_not_bearish"], b["recall"], b["precision"]) == (3, 1, 0.25, 0.667)
+    none = SC.score_rows(key, strata, {}, {}, {}, model)[2]["bearish"]                      # nothing reviewed yet: no rate, not zero
+    assert none["human_bearish"] == 0 and none["recall"] is None and none["precision"] is None
