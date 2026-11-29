@@ -102,18 +102,23 @@ def final_counts(args, entries, hours, whours, wplan):
     bearish posts (each post's likes capped at the 99th percentile of the kept posts, so one viral post cannot carry a
     period). Likes are those visible when the snapshot was taken, so older posts had longer to collect them."""
     from . import post_filter
-    flags = post_filter.flag({pid: (text, author, day) for _, _, author, pid, _, text, _, day in entries})
+    posts = {pid: (text, author, day) for _, _, author, pid, _, text, _, day in entries}
+    flags = post_filter.flag(posts)                                    # as of each post's day: no later copies seen
+    hindsight = post_filter.flag(posts, as_of=False)
+    hindsight_only = sum(1 for pid in posts if "REPEATED_TEMPLATE" in hindsight[pid]["reasons"] and "REPEATED_TEMPLATE" not in flags[pid]["reasons"])
     kept = [e for e in entries if not flags[e[3]]["reasons"]]
     likes = sorted(e[6] for e in kept)
     cap = likes[min(len(likes) - 1, int(0.99 * len(likes)))] if likes else 0
     out = {}
     for kind, keys, idx in (("month", months(args.as_of), 0), ("week", weeks(args.as_of), 1)):
         votes, long_votes = defaultdict(lambda: defaultdict(dict)), defaultdict(lambda: defaultdict(dict))
+        raw = defaultdict(lambda: defaultdict(dict))                       # the same posts before the filter
         extra = {k: Counter() for k in keys}
         for e in entries:
             period = e[idx]
             if period not in extra:
                 continue
+            raw[period][e[2]][e[3]] = e[4]
             if flags[e[3]]["reasons"]:
                 extra[period]["filtered_posts"] += 1
                 continue
@@ -122,19 +127,43 @@ def final_counts(args, entries, hours, whours, wplan):
                 long_votes[period][e[2]][e[3]] = e[4]
             if e[4] in ("bull", "bear"):
                 extra[period][e[4] + "_posts"] += 1; extra[period][e[4] + "_likes"] += min(e[6], cap)
-        counts, lc = author_votes(votes), author_votes(long_votes)
+        counts, lc, rc = author_votes(votes), author_votes(long_votes), author_votes(raw)
         for k in keys:
             extra[k].update({"long_" + s: lc[k][s] for s in ("bull", "bear", "neutral")})
-        out[kind] = (counts, {k: dict(authors=len(votes[k]), **{f: extra[k][f] for f in ("filtered_posts", "bull_posts", "bear_posts", "bull_likes",
-                                                                                     "bear_likes", "long_bull", "long_bear", "long_neutral")}) for k in keys})
+            extra[k].update({"raw_" + s: rc[k][s] for s in ("bull", "bear", "neutral", "unknown")}, raw_authors=len(raw[k]))
+            for author, items in raw[k].items():                           # what the filter did to each author's vote
+                before = vote_of(items)
+                if author not in votes[k]:
+                    extra[k]["authors_dropped"] += 1; extra[k]["bear_dropped"] += before == "bear"
+                    continue
+                after = vote_of(votes[k][author])
+                if before == "bear" and after != "bear":
+                    extra[k]["bear_to_" + {"neutral": "neutral", "bull": "bull"}.get(after, "excluded")] += 1
+                elif after == "bear" and before != "bear":
+                    extra[k]["to_bear"] += 1
+        out[kind] = (counts, {k: dict(authors=len(votes[k]), **{f: extra[k][f] for f in FINAL_EXTRA}) for k in keys})
     mcounts, mextra = out["month"]
     coverage = {m: dict(hours=len(hours[m]), **mextra[m]) for m in months(args.as_of)}
     wcounts, wextra = out["week"]
     wcoverage = {w: dict(hours=len(whours[w]), planned_days=len(wplan[w]["days"]), planned_hours=len(wplan[w]["hours"]),
                          posts=wplan[w]["posts"], **wextra[w]) for w in weeks(args.as_of)}
     args.filter_meta = dict(filter=post_filter.VERSION, likeCap=cap, longWords=post_filter.LONG_WORDS,
-                            filtered_posts=sum(1 for e in entries if flags[e[3]]["reasons"]), posts=len(entries))
+                            filtered_posts=sum(1 for e in entries if flags[e[3]]["reasons"]), posts=len(entries),
+                            repeatRule="as-of: the post and earlier days only, within this build's posts",
+                            repeatedHindsightOnly=hindsight_only)
     return mcounts, coverage, (wcounts, wcoverage)
+
+
+FINAL_EXTRA = ("filtered_posts", "bull_posts", "bear_posts", "bull_likes", "bear_likes", "long_bull", "long_bear", "long_neutral",
+               "raw_bull", "raw_bear", "raw_neutral", "raw_unknown", "raw_authors", "authors_dropped", "bear_dropped",
+               "bear_to_neutral", "bear_to_bull", "bear_to_excluded", "to_bear")
+
+
+def vote_of(items):
+    """One author's vote from their posts' classes: the majority of the valid ones, ties neutral, none valid unknown."""
+    votes = Counter(s for s in items.values() if s != "unknown")
+    leaders = [k for k in votes if votes[k] == max(votes.values())]
+    return leaders[0] if len(leaders) == 1 else "neutral" if leaders else "unknown"
 
 
 def author_votes(groups):
@@ -142,9 +171,7 @@ def author_votes(groups):
     counts = defaultdict(Counter)
     for period, authors in groups.items():
         for items in authors.values():
-            votes = Counter(s for s in items.values() if s != "unknown")
-            leaders = [k for k in votes if votes[k] == max(votes.values())]
-            counts[period][leaders[0] if len(leaders) == 1 else "neutral" if leaders else "unknown"] += 1
+            counts[period][vote_of(items)] += 1
     return counts
 
 

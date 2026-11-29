@@ -10,7 +10,7 @@ def _price(value):
     return type(value) in (int, float) and math.isfinite(value) and value > 0
 
 
-EXTRA = ("filtered_posts", "bull_posts", "bear_posts", "bull_likes", "bear_likes", "long_bull", "long_bear", "long_neutral")
+from .bear_history import FINAL_EXTRA as EXTRA
 
 
 def _final_extra(r, counts, method):
@@ -26,6 +26,8 @@ def _final_extra(r, counts, method):
         return None
     if more["long_bull"] + more["long_bear"] + more["long_neutral"] > counts["authors"]:
         return None
+    if more["raw_bull"] + more["raw_bear"] + more["raw_neutral"] + more["raw_unknown"] != more["raw_authors"] or             more["raw_authors"] - more["authors_dropped"] != counts["authors"] or more["bear_dropped"] > more["authors_dropped"]:
+        return None                                       # before and after the filter must describe the same authors
     if (more["bull_posts"] == 0 and more["bull_likes"]) or (more["bear_posts"] == 0 and more["bear_likes"]):
         return None
     return more
@@ -94,10 +96,10 @@ def read(path):
         if "filter" in blob:                                  # noise filter and likes cap of the final build
             if method != "s1-bare-author-month-final-v1" or blob["filter"] not in ("noise-filter-v1",):
                 return None
-            meta = {k: blob[k] for k in ("likeCap", "longWords", "filtered_posts", "posts")}
+            meta = {k: blob[k] for k in ("likeCap", "longWords", "filtered_posts", "posts", "repeatedHindsightOnly")}
             if not all(type(v) is int and v >= 0 for v in meta.values()) or meta["filtered_posts"] > meta["posts"]:
                 return None
-            result.update(filter=blob["filter"], **meta)
+            result.update(filter=blob["filter"], repeatRule=str(blob.get("repeatRule", ""))[:200], **meta)
         if week_rows is not None:
             result["weeks"] = week_rows
         return result

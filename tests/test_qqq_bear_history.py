@@ -122,10 +122,13 @@ def test_week_reason_names_why_a_week_has_no_share():
 
 def _with_filter():
     p = _with_weeks()
-    p.update(filter="noise-filter-v1", likeCap=250, longWords=40, filtered_posts=40, posts=400)
+    p.update(filter="noise-filter-v1", likeCap=250, longWords=40, filtered_posts=40, posts=400, repeatedHindsightOnly=3, repeatRule="as-of")
     for r in p["months"] + p["weeks"]:
+        n = r["authors"]                                                                  # one extra author drops out after the filter
         r.update(filtered_posts=1, bull_posts=r["bull"], bear_posts=r["bear"], bull_likes=10 * r["bull"], bear_likes=7 * r["bear"],
-                 long_bull=0, long_bear=min(1, r["bear"]), long_neutral=0)
+                 long_bull=0, long_bear=min(1, r["bear"]), long_neutral=0,
+                 raw_bull=r["bull"], raw_bear=r["bear"], raw_neutral=r["neutral"], raw_unknown=n + 1 - r["bull"] - r["bear"] - r["neutral"], raw_authors=n + 1,
+                 authors_dropped=1, bear_dropped=0, bear_to_neutral=0, bear_to_bull=0, bear_to_excluded=0, to_bear=0)
     return p
 
 
@@ -142,6 +145,8 @@ def test_final_sidecar_with_filter_and_likes_reads(tmp_path):
     lambda p: p["weeks"][0].update(bear_posts=0, bear_likes=5),                          # likes without posts
     lambda p: p.update(filter="something-else"),                                         # unknown filter version
     lambda p: p.update(filtered_posts=401),                                              # more filtered than posts
+    lambda p: p["months"][2].update(raw_authors=p["months"][2]["raw_authors"] + 1),       # before / after not the same authors
+    lambda p: p["weeks"][0].update(bear_dropped=p["weeks"][0]["authors_dropped"] + 1),    # more bearish dropped than dropped
 ])
 def test_damaged_filter_fields_are_refused(tmp_path, damage):
     p = _with_filter()

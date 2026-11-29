@@ -33,19 +33,38 @@ def features(text: str) -> dict:
                 promo=bool(PROMO.search(text or "")))
 
 
-def flag(posts: dict) -> dict:
+def flag(posts: dict, as_of: bool = True) -> dict:
     """posts: {post_id: (text, author, day)} -> {post_id: dict(reasons=[...], long=bool, words=int)}.
-    A template (4+ skeleton words) seen on 3+ days or from 3+ accounts in this set is a repeated template."""
+    A template (4+ skeleton words) is a repeated template once it has been seen on 3+ days or from 3+ accounts.
+    as_of=True (the default, and the only form fit for testing predictions): only what was visible by that post's day
+    counts - the post itself plus posts on EARLIER days - so a post is never filtered because of copies posted later.
+    as_of=False counts the whole set (hindsight), kept only to measure how much hindsight would change."""
     feat = {pid: features(text) for pid, (text, _, _) in posts.items()}
-    days, authors = defaultdict(set), defaultdict(set)
+    groups = defaultdict(list)
     for pid, (_, author, day) in posts.items():
-        f = feat[pid]
-        if f["words"] >= 4:
-            days[f["skeleton"]].add(day); authors[f["skeleton"]].add(author)
+        if feat[pid]["words"] >= 4:
+            groups[feat[pid]["skeleton"]].append((day, author, pid))
+    repeated = set()
+    for items in groups.values():
+        if as_of:
+            items.sort()
+            days, authors, i = set(), set(), 0
+            while i < len(items):                         # one calendar day at a time: same-day copies do not see each other
+                j = i
+                while j < len(items) and items[j][0] == items[i][0]:
+                    j += 1
+                for day, author, pid in items[i:j]:
+                    if len(days | {day}) >= 3 or len(authors | {author}) >= 3:
+                        repeated.add(pid)
+                for day, author, _ in items[i:j]:
+                    days.add(day); authors.add(author)
+                i = j
+        elif len({d for d, _, _ in items}) >= 3 or len({a for _, a, _ in items}) >= 3:
+            repeated.update(pid for _, _, pid in items)
     out = {}
     for pid, f in feat.items():
         why = []
-        if f["words"] >= 4 and (len(days[f["skeleton"]]) >= 3 or len(authors[f["skeleton"]]) >= 3):
+        if pid in repeated:
             why.append("REPEATED_TEMPLATE")
         if f["cashtags"] >= 4 and f["words"] <= 12:
             why.append("TICKER_PILE")
