@@ -170,7 +170,7 @@ def _fill(db, cfg: dict, out: dict) -> None:
                        "SUM(CASE WHEN t.quality='FILTERED_LOW_LIKES' THEN 1 ELSE 0 END), SUM(CASE WHEN t.quality='FILTERED_LIKES_UNKNOWN' THEN 1 ELSE 0 END) "
                        "FROM x_post_topics t JOIN x_posts p USING(provider, post_id) WHERE t.topic_version=?", (act["identity"] or "", ver)).fetchone()
         legacy = db.execute("SELECT count(*) FROM x_stance_labels WHERE inference_identity IS NULL").fetchone()[0]
-        out["queues"] = stance.queue_status(db, cfg, versions=[sample.sample_version(c_) for c_ in sample.live_configs(db, cfg)]) if act["identity"] else None
+        out["queues"] = _queue_status_cached(db, cfg, [sample.sample_version(c_) for c_ in sample.live_configs(db, cfg)]) if act["identity"] else None
     except sqlite3.OperationalError:                             # a store written by an earlier release that no job has upgraded yet
         r, legacy = (0, 0, 0, 0, 0), None
         out["store_needs_upgrade"] = True
@@ -211,6 +211,54 @@ def _fill(db, cfg: dict, out: dict) -> None:
                 others.setdefault(t["sample_version"], {"episodes": 0, "sessions_with_a_signal": 0})["sessions_with_a_signal"] += t["sessions"]
     out["other_sample_versions"] = [{"sample_version": k, **v_} for k, v_ in sorted(others.items())]
     out["has_data"] = bool(out["daily"])
+
+
+# The queue summary walks every work item and its label (4.8-5.9 s on the 2026-11-29 store, the largest part of a page
+# read) but only changes when the store is written: an update round every two hours, an import, an edit on the page.
+# It is kept per web process and reused while the store file is unchanged; the fields that move with the clock
+# (pending ages, the 7-day rates, as_of_utc) are recomputed on every read.
+_QUEUE_CACHE: dict = {}
+
+
+def _store_stamp(db):
+    """(path, mtime_ns, size) of the main database file, or None when it cannot be told apart from a write in flight.
+    The store runs in rollback-journal mode, so every committed write changes the main file."""
+    try:
+        name = next(r[2] for r in db.execute("PRAGMA database_list") if r[1] == "main")
+        f = Path(name)
+        if not name or Path(name + "-journal").exists() or Path(name + "-wal").exists():
+            return None
+        st = f.stat()
+        return (str(f), st.st_mtime_ns, st.st_size)
+    except (OSError, StopIteration, sqlite3.Error):
+        return None
+
+
+def _queue_status_cached(db, cfg: dict, versions: list) -> dict:
+    from datetime import timedelta
+    from . import stance
+    stamp = _store_stamp(db)
+    key = (stamp, stance.identity_hash(cfg), cfgmod.config_hash(cfg), tuple(versions)) if stamp else None
+    hit = _QUEUE_CACHE.get("entry")
+    if key is None or not hit or hit[0] != key:
+        q = stance.queue_status(db, cfg, versions=versions)
+        if key is not None:
+            _QUEUE_CACHE["entry"] = (key, json.loads(json.dumps(q)))
+        return q
+    q = json.loads(json.dumps(hit[1]))                        # a private copy; the cached one is never handed out
+    now = store.utcnow(); t_now = store.parse(now)
+    age = lambda t: None if t is None else round((t_now - store.parse(t)).total_seconds() / 3600, 2)
+    for name in stance.QUEUES:
+        q[name]["oldest_pending_age_hours"] = age(q[name]["oldest_pending_received_at_utc"])
+        q[name]["newest_pending_age_hours"] = age(q[name]["newest_pending_received_at_utc"])
+    since = store.iso(t_now - timedelta(days=7))
+    arrived = db.execute("SELECT count(*) FROM x_posts WHERE first_seen_at_utc>=?", (since,)).fetchone()[0]
+    worked = db.execute("SELECT count(*) FROM x_stance_labels WHERE inference_identity=? AND identity_status='RECORDED' AND label_written_at_utc>=?",
+                        (stance.identity_hash(cfg), since)).fetchone()[0]
+    q["rates_last_7_days"].update(posts_received=arrived, model_inferences_completed=worked, posts_received_per_day=round(arrived / 7, 1),
+                                  model_inferences_per_day=round(worked / 7, 1))
+    q["as_of_utc"] = now
+    return q
 
 
 def _closes(db, mine) -> tuple[dict, dict]:
