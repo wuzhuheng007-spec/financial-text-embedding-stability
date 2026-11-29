@@ -35,6 +35,7 @@
   "signal_days_by_status": {
    "MEETS_10": 0,
    "BELOW_10_OBSERVED": 0,
+   "PROVISIONAL_10": 0,
    "MISSING_PAGES": 249,
    "MISSING_LABELS": 0
   },
@@ -43,8 +44,8 @@
  "tier_engaged": {
   "protocol": "qqq-x-10y-s1-tier-engaged-v1",
   "rule": "likeCount >= 10 or author followers >= 5000",
-  "counts_as_of": "fetch time (2026-11), not the post date",
-  "role": "extra layer; the main sample is unchanged",
+  "counts_as_of": "observed at backfill time (2026-11); direction of the historical bias unknown",
+  "role": "post-hoc sensitivity layer; the main sample is unchanged",
   "funnel_2016_12_2019_12": {
    "planned_sample_days": 148,
    "planned_hours": 888,
@@ -61,11 +62,28 @@
    "signal_days_by_status": {
     "MEETS_10": 0,
     "BELOW_10_OBSERVED": 0,
+    "PROVISIONAL_10": 0,
     "MISSING_PAGES": 249,
     "MISSING_LABELS": 0
    },
    "trading_days_in_range": 775
   }
+ },
+ "status_by_tier_2016_12_2026_11": {
+  "MAIN": {
+   "MISSING_PAGES": 790
+  },
+  "ENGAGED": {
+   "MISSING_PAGES": 790
+  }
+ },
+ "returns_same_day_summary": {
+  "main_qualifying": 0,
+  "engaged_qualifying": 0,
+  "both": 0,
+  "main_only": 0,
+  "engaged_only": 0,
+  "same_day_bucket_switches": 0
  },
  "design_signal_windows_2016_12_2026_11": {
   "signal_windows": 2511,

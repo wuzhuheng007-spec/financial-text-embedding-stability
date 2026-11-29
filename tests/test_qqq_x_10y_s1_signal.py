@@ -72,6 +72,47 @@ def test_funnel_maps_after_close_slices_to_the_next_signal_day_and_sorts_statuse
     assert (r["B"] + r["S"], r["status"]) == (9, "BELOW_10_OBSERVED")
 
 
+def _ten_bulls_then_a_tie(tier, eleventh_engaged=True):
+    """10 authors, one bullish post each; an 11th post by a0 is bearish. Returns the 2017-03-01 row before and after it is labelled."""
+    us = _units("2017-03-01", [10])
+    ub, uc = (u["unit_id"] for u in us)
+    main = {f"p{i}": _tw(f"p{i}", f"a{i}", 50, 0) for i in range(10)}
+    main["p10"] = _tw("p10", "a0", 50 if eleventh_engaged else 0, 0)
+    sets = {ub: {"MAIN": main}, uc: {"MAIN": {}}}
+    if tier == "ENGAGED":
+        sets = G.tier_sets(sets)
+    ust = {ub: ("COMPLETE", 1, None), uc: ("COMPLETE", 1, None)}
+    lab = {f"p{i}": "bullish" for i in range(10)}
+    before = G.funnel(us, sets, ust, A, labels=lab)[2][0]
+    lab["p10"] = "bearish"
+    after = G.funnel(us, sets, ust, A, labels=lab)[2][0]
+    return before, after
+
+
+def test_provisional_ten_falls_to_nine_when_an_eleventh_post_ties_an_author_in_both_tiers():
+    for tier in ("MAIN", "ENGAGED"):
+        b, a = _ten_bulls_then_a_tie(tier)
+        assert (b["pages_complete"], b["labels_complete"], b["posts_labelled"], b["posts"]) == (True, False, 10, 11), tier
+        assert (b["prov_B"], b["prov_S"], b["prov_N"], b["B"], b["status"]) == (10, 0, 0, None, "PROVISIONAL_10"), tier
+        assert a["labels_complete"] and (a["prov_B"], a["prov_S"], a["prov_N"]) == (9, 0, 1), tier
+        assert (a["B"], a["S"], a["N"], a["status"]) == (9, 0, 1, "BELOW_10_OBSERVED"), tier
+    # the same author can vote differently in the two tiers: if the 11th post is below both thresholds, ENGAGED never sees it
+    b, a = _ten_bulls_then_a_tie("ENGAGED", eleventh_engaged=False)
+    assert (b["status"], a["status"], a["B"], a["N"]) == ("MEETS_10", "MEETS_10", 10, 0)
+    b, a = _ten_bulls_then_a_tie("MAIN", eleventh_engaged=False)
+    assert (a["status"], a["B"], a["N"]) == ("BELOW_10_OBSERVED", 9, 1)
+
+
+def test_provisional_while_pages_are_incomplete_and_never_final():
+    us = _units("2017-03-01", [10])
+    ub, uc = (u["unit_id"] for u in us)
+    main = {f"p{i}": _tw(f"p{i}", f"a{i}", 50, 0) for i in range(10)}
+    sets = {ub: {"MAIN": main}, uc: None}
+    ust = {ub: ("COMPLETE", 1, None), uc: ("NOT_RUN", 0, None)}
+    r = G.funnel(us, sets, ust, A, labels={f"p{i}": "bullish" for i in range(10)})[2][0]
+    assert (r["pages_complete"], r["labels_complete"], r["prov_B"], r["B"], r["status"]) == (False, True, 10, None, "PROVISIONAL_10")
+
+
 def _tw(i, a, likes=None, fol=None):
     au = {"id": a}
     if fol is not None:

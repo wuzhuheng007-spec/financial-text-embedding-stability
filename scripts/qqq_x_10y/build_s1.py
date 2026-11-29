@@ -19,7 +19,7 @@ import argparse
 import csv
 import json
 import sqlite3
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -149,8 +149,8 @@ def main(argv=None):
     p_ust, p_req = ledger(Path(a.probe_out))
     att = G.Attributor(date(2016, 11, 1), date(2026, 12, 31))
     labels = {}
-    if a.labels:
-        labels = {r["post_id"]: r["label_class"] for r in map(json.loads, open(a.labels, encoding="utf-8"))}
+    if a.labels:                                   # one label file (s1_classify collect) shared by both tiers
+        labels = {r["post_id"]: r["label_class"] for r in map(json.loads, open(a.labels, encoding="utf-8")) if r}
 
     def w(name, rows):
         with open(pub / name, "w", newline="", encoding="utf-8") as f:
@@ -190,6 +190,23 @@ def main(argv=None):
     w("s1_tier_engaged_funnel_2016_2019_sample_days.csv", tdays)
     w("s1_tier_engaged_funnel_2016_2019_signal_days.csv", tsig)
     w("s1_tier_engaged_funnel_2016_2019_by_year_phase.csv", year_phase(tsig))
+    # whole decade: day states for both tiers, then the two forward-return tables (need the regime file and labels)
+    full = {}
+    for tier, ss in (("MAIN", sets), ("ENGAGED", tsets)):
+        s_, _, sg = G.funnel(units, ss, ust, att, labels, first="2016-12", last="2026-11")
+        for r in sg:
+            r["phase"] = ph.get(r["signal_day"], "NO_PRICE_DAY") if ph else "NA"
+        full[tier] = sg
+        w(f"s1_signal_days_{tier.lower()}_2016_2026.csv", sg)
+    returns_summary = None
+    if a.regimes:
+        from . import s1_returns as RT
+        reg = RT.load_regimes(a.regimes)
+        w("s1_day_states_by_year.csv", RT.day_states(full, reg))
+        w("s1_returns_table_a_own_days.csv", RT.table_a(full, reg))
+        tb, sw, returns_summary = RT.table_b(full, reg)
+        w("s1_returns_table_b_same_days.csv", tb)
+        w("s1_returns_table_b_bucket_switches.csv", sw)
     design = G.design_parts(att, date(2016, 12, 1), date(2026, 11, 27))
     cpub, cpriv = case(units, sets, ust, att, a.snapshot)
     # private: every MAIN post of a COMPLETE unit with its signal day and part
@@ -216,8 +233,10 @@ def main(argv=None):
             "remaining_estimate_requests": sum(r["est_requests_left"] or 0 for r in rem),
             "funnel_2016_12_2019_12": fs,
             "tier_engaged": {"protocol": G.TIER_PROTOCOL, "rule": f"likeCount >= {G.TIER_MIN_LIKES} or author followers >= {G.TIER_MIN_FOLLOWERS}",
-                             "counts_as_of": "fetch time (2026-11), not the post date", "role": "extra layer; the main sample is unchanged",
-                             "funnel_2016_12_2019_12": ts_},
+                             "counts_as_of": "observed at backfill time (2026-11); direction of the historical bias unknown",
+                             "role": "post-hoc sensitivity layer; the main sample is unchanged", "funnel_2016_12_2019_12": ts_},
+            "status_by_tier_2016_12_2026_11": {t: dict(Counter(r["status"] for r in v)) for t, v in full.items()},
+            "returns_same_day_summary": returns_summary,
             "design_signal_windows_2016_12_2026_11": design, "worked_case": cpub,
             "labels_supplied": len(labels)}
     (pub / "s1_summary.json").write_text(json.dumps(summ, indent=1, default=str), encoding="utf-8")

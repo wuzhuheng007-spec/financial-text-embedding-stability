@@ -15,20 +15,28 @@ sampled. A sampled trading day d feeds two signal days: d itself (its hours befo
 (its hours from the close to midnight). Sampling days and signal days are therefore counted with separate denominators.
 
 Funnel (per signal day): planned sampled hours that fall in the window, of which both queries are COMPLETE; deduplicated
-main-sample posts; distinct known authors; posts with a completed direction label; B + S by the frozen author vote (one
-vote per author, majority, tie neutral). Status, in this order:
-  MEETS_10              classified and B + S >= 10
-  BELOW_10_OBSERVED     every planned hour of the window paired COMPLETE, and B + S < 10 (or fewer than 10 known authors,
-                        which bounds B + S before any classification)
-  MISSING_PAGES         some planned hour not COMPLETE for both queries (not run, failed, truncated) and not decided above
-  MISSING_LABELS        pages complete, 10 or more known authors, but labels missing
+main-sample posts; distinct known authors; posts with a label record (any class, failures included: classification runs
+once); B / S / N by the frozen author vote (one vote per author, majority, tie neutral).
+Two flags and two counts per day (protocol qqq-x-10y-s1-signal-v2):
+  pages_complete        every planned hour of the window paired COMPLETE for both queries
+  labels_complete       every post of the day (of this tier) has a label record
+  provisional B/S/N     the vote over the posts labelled so far (missing before any label)
+  final B/S/N           the same vote, only when pages and labels are both complete; otherwise missing
+A provisional count can still fall: one more post from an author can turn that author's vote into a tie (neutral).
+Status, in this order:
+  MEETS_10              final B + S >= 10
+  BELOW_10_OBSERVED     pages complete and (fewer than 10 known authors, which bounds B + S, or final B + S < 10)
+  PROVISIONAL_10        provisional B + S >= 10 while pages or labels are incomplete (never counted as qualifying)
+  MISSING_PAGES         pages incomplete and not decided above
+  MISSING_LABELS        pages complete, 10 or more known authors, labels incomplete
 Before classification the reachable upper bound is "known authors >= 10"; only labels give the real count.
 
 Extra tier ENGAGED (protocol qqq-x-10y-s1-tier-engaged-v1, added 2026-11-29 at the owner's request; an added layer, never a
 replacement of the main sample): a main-sample post that has likeCount >= 10, or whose author has followers >= 5000.
-Both counts are as returned at fetch time (2026-11), not as of the post's date, so for old posts they carry hindsight:
-likes keep accruing and accounts grow. A missing count is treated as 0 and the posts with a missing follower field are
-counted apart. The tier is built only from pages already fetched; it adds no request.
+Both counts are observed at backfill time (2026-11), not as of the post's date; the direction of the historical bias is
+unknown (likes can accrue or be removed, accounts can grow, shrink, be suspended or deleted), so the tier is a post-hoc
+sensitivity analysis. A missing count is treated as 0 and the posts with a missing field are counted apart. The tier is
+built only from pages already fetched; it adds no request.
 """
 from __future__ import annotations
 
@@ -41,7 +49,8 @@ from . import coverage as C
 from . import sentiment as SE
 
 ET = ZoneInfo("America/New_York")
-PROTOCOL = "qqq-x-10y-s1-signal-v1"
+PROTOCOL = "qqq-x-10y-s1-signal-v2"
+STATUSES = ("MEETS_10", "BELOW_10_OBSERVED", "PROVISIONAL_10", "MISSING_PAGES", "MISSING_LABELS")
 MIN_DIRECTIONAL = 10
 TIER_PROTOCOL = "qqq-x-10y-s1-tier-engaged-v1"
 TIER_MIN_LIKES, TIER_MIN_FOLLOWERS = 10, 5000
@@ -83,6 +92,9 @@ def tier_by_year(units: list[dict], sets: dict, ust: dict) -> list[dict]:
                      "engaged_posts": len(keep), "engaged_known_authors": len({author_id(posts[i]) for i in keep} - {None}),
                      "by_likes_10": sum(x["by_likes"] for x in e.values()), "by_followers_5000": sum(x["by_followers"] for x in e.values()),
                      "by_both": sum(x["by_likes"] and x["by_followers"] for x in e.values()),
+                     "likes_only": sum(x["by_likes"] and not x["by_followers"] for x in e.values()),
+                     "followers_only": sum(x["by_followers"] and not x["by_likes"] for x in e.values()),
+                     "neither": sum(not x["engaged"] for x in e.values()),
                      "followers_field_missing": sum(x["followers"] is None for x in e.values()),
                      "likes_field_missing": sum(x["likes"] is None for x in e.values()),
                      "engaged_share": round(len(keep) / len(posts), 4) if posts else None})
@@ -175,23 +187,27 @@ def funnel(units: list[dict], sets: dict, ust: dict, att: Attributor, labels: di
         lab = [{"signal_day": t, "author_id": author_id(p), "label_class": labels[i]} for i, p in posts.items()
                if i in labels and author_id(p)]
         labelled = sum(1 for i in posts if i in labels)
-        B = S = None
+        pB = pS = pN = None
         if labelled:
-            row = SE.daily(lab).get(t, {}); B, S = row.get("B", 0), row.get("S", 0)
-        full = r["paired_complete_hours"] == r["planned_hours"]
-        all_labelled = labelled == len(posts)
-        if B is not None and B + S >= MIN_DIRECTIONAL:
+            row = SE.daily(lab).get(t, {}); pB, pS, pN = row.get("B", 0), row.get("S", 0), row.get("N", 0)
+        pages_ok = r["paired_complete_hours"] == r["planned_hours"]
+        labels_ok = labelled == len(posts)
+        fB, fS, fN = (pB or 0, pS or 0, pN or 0) if pages_ok and labels_ok else (None, None, None)
+        if fB is not None and fB + fS >= MIN_DIRECTIONAL:
             status = "MEETS_10"
-        elif full and (len(au) < MIN_DIRECTIONAL or (all_labelled and B is not None and B + S < MIN_DIRECTIONAL)):
+        elif pages_ok and (len(au) < MIN_DIRECTIONAL or fB is not None):
             status = "BELOW_10_OBSERVED"
-        elif not full:
+        elif pB is not None and pB + pS >= MIN_DIRECTIONAL:
+            status = "PROVISIONAL_10"
+        elif not pages_ok:
             status = "MISSING_PAGES"
         else:
             status = "MISSING_LABELS"
         signal_days.append({"signal_day": t.isoformat(), "planned_hours": r["planned_hours"], "paired_complete_hours": r["paired_complete_hours"],
                             "sample_days": len(r["sample_days"]), "parts": "+".join(sorted(r["parts"])), "posts": len(posts),
                             "known_authors": len(au), "upper_bound_reaches_10": len(au) >= MIN_DIRECTIONAL,
-                            "posts_labelled": labelled, "B": B, "S": S, "status": status})
+                            "pages_complete": pages_ok, "labels_complete": labels_ok, "posts_labelled": labelled,
+                            "prov_B": pB, "prov_S": pS, "prov_N": pN, "B": fB, "S": fS, "N": fN, "status": status})
     n_plan_days = len({u["day"] for u in units if first <= u["month"] <= last})
     allp = {}
     for r in day_rows.values():
@@ -206,7 +222,7 @@ def funnel(units: list[dict], sets: dict, ust: dict, att: Attributor, labels: di
             "posts_labelled": sum(1 for i in allp if i in labels),
             "signal_days_touched": len(signal_days),
             "signal_days_upper_bound_reaches_10": sum(r["upper_bound_reaches_10"] for r in signal_days),
-            "signal_days_by_status": {s: sum(r["status"] == s for r in signal_days) for s in ("MEETS_10", "BELOW_10_OBSERVED", "MISSING_PAGES", "MISSING_LABELS")},
+            "signal_days_by_status": {s: sum(r["status"] == s for r in signal_days) for s in STATUSES},
             "trading_days_in_range": sum(1 for d in att.sd.days if first <= d.isoformat()[:7] <= last)}
     return summ, sample_days, signal_days
 
