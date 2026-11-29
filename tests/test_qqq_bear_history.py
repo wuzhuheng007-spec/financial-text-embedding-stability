@@ -77,14 +77,18 @@ def _with_weeks():
     payload["method"] = "s1-bare-author-month-final-v1"
     payload["weeks"] = [dict(week=w, hours=0 if i % 3 == 2 else 6, authors=0 if i % 3 == 2 else 9, bull=0 if i % 3 == 2 else 3,
                              bear=0 if i % 3 == 2 else 2, neutral=0 if i % 3 == 2 else 3, unknown=0 if i % 3 == 2 else 1,
-                             priceDate=None if i % 3 == 2 else w, close=None if i % 3 == 2 else 500.0 + i)
+                             planned_days=0 if i % 3 == 2 else 1, planned_hours=0 if i % 3 == 2 else 6, posts=0 if i % 3 == 2 else 20,
+                             reason="NOT_SAMPLED" if i % 3 == 2 else None,
+                             priceDate=w if i % 3 == 2 else w, close=611.0 if i % 3 == 2 else 500.0 + i)
                         for i, w in enumerate(weeks(payload["asOf"]))]
     return payload
 
 
 def test_final_sidecar_with_weeks_reads(tmp_path):
     d = read(_write(tmp_path, _with_weeks()))
-    assert len(d["weeks"]) == 104 and d["weeks"][2]["hours"] == 0 and d["weeks"][2]["close"] is None
+    assert len(d["weeks"]) == 104 and d["weeks"][2]["hours"] == 0 and d["weeks"][2]["reason"] == "NOT_SAMPLED"
+    assert d["weeks"][2]["close"] == 611.0                                       # a week with no sentiment sample keeps its own price
+    assert d["weeks"][0]["planned_hours"] == 6 and d["weeks"][0]["reason"] is None
     assert "weeks" not in read(FIXTURE)
 
 
@@ -95,8 +99,22 @@ def test_final_sidecar_with_weeks_reads(tmp_path):
     lambda p: p["weeks"][-1].update(priceDate="2026-11-30", close=1.0),                  # price after the as-of day
     lambda p: p["weeks"][2].update(authors=3, bear=3),                                   # votes in a week with no search hour
     lambda p: p["weeks"][0].update(bull=99),                                             # more votes than authors
+    lambda p: p["weeks"][0].update(reason="NOT_SAMPLED"),                                # a reason next to a share
+    lambda p: p["weeks"][2].update(reason=None),                                         # no share and no reason
+    lambda p: p["weeks"][2].update(reason="WHATEVER"),                                   # unknown reason
+    lambda p: p["weeks"][0].update(planned_hours=0),                                     # collected hours in an unsampled week
 ])
 def test_damaged_weeks_are_refused(tmp_path, damage):
     payload = _with_weeks()
     damage(payload)
     assert read(_write(tmp_path, payload)) is None
+
+
+def test_week_reason_names_why_a_week_has_no_share():
+    from collections import Counter
+    from scripts.x_stance_v1.bear_history import week_reason
+    assert week_reason(dict(planned_hours=0, hours=0)) == "NOT_SAMPLED"
+    assert week_reason(dict(planned_hours=6, hours=0)) == "NOT_COLLECTED"
+    assert week_reason(dict(planned_hours=6, hours=6), None, pending=True) == "CLASSIFICATION_PENDING"
+    assert week_reason(dict(planned_hours=6, hours=6), Counter(unknown=3)) == "NO_ELIGIBLE_AUTHOR"
+    assert week_reason(dict(planned_hours=6, hours=6), Counter(bear=1)) is None          # 1 / 1 is a share (100 %)

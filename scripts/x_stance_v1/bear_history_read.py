@@ -3,7 +3,7 @@ import json
 import math
 from datetime import date, timedelta
 
-from .bear_history import months, weeks
+from .bear_history import WEEK_REASONS, months, weeks
 
 
 def _price(value):
@@ -51,7 +51,16 @@ def read(path):
                 if not (day is None and value is None) and not (
                         _price(value) and first <= date.fromisoformat(day) <= min(end, first + timedelta(days=6))):
                     return None
-                week_rows.append(dict(week=r["week"], **counts, priceDate=day, close=value))
+                extra = {k: r[k] for k in ("planned_days", "planned_hours", "posts") if k in r}
+                if not all(type(v) is int and v >= 0 for v in extra.values()):
+                    return None
+                reason = r.get("reason")
+                has_share = counts["bull"] + counts["bear"] + counts["neutral"] > 0
+                if reason not in (None,) + WEEK_REASONS or (reason is not None) == has_share and "reason" in r:
+                    return None                                   # a reason exactly when there is no share
+                if extra.get("planned_hours") == 0 and counts["hours"]:
+                    return None
+                week_rows.append(dict(week=r["week"], **counts, **extra, **({"reason": reason} if "reason" in r else {}), priceDate=day, close=value))
         prices = {day: price for day, price in blob["displayCloses"].items()
                   if expected[0] <= day[:7] and date.fromisoformat(day) <= end and _price(price)}
         result = dict(asOf=end.isoformat(), method=method, months=out, displayCloses=prices)

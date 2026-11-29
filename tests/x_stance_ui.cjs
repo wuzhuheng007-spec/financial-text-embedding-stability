@@ -161,6 +161,34 @@ function weekly() {
   return d;
 }
 
+test('weekly view: 1 / 1 is 100 % and 10 / 20 is 50 %, both counts in view; reasons, calendar-week change and price in an unsampled week', () => {
+  const d = weekly(), W = d.weeks;
+  const row = (i, o) => Object.assign(W[i], {hours: 6, planned_days: 1, planned_hours: 6, unknown: 0, reason: null}, o);
+  row(100, {authors: 1, bull: 0, bear: 1, neutral: 0});                                   // one eligible author, bearish
+  row(101, {authors: 20, bull: 6, bear: 10, neutral: 4});                                 // twenty eligible, ten bearish
+  Object.assign(W[102], {hours: 0, authors: 0, bull: 0, bear: 0, neutral: 0, unknown: 0, planned_days: 0, planned_hours: 0, reason: 'NOT_SAMPLED', priceDate: W[102].week, close: 612.5});
+  row(103, {authors: 9, bull: 3, bear: 3, neutral: 3});
+  Object.assign(W[99], {hours: 6, planned_days: 1, planned_hours: 6, authors: 4, bull: 0, bear: 0, neutral: 0, unknown: 4, reason: 'NO_ELIGIBLE_AUTHOR'});
+  Object.assign(W[98], {hours: 6, planned_days: 2, planned_hours: 12, authors: 30, bull: 0, bear: 0, neutral: 0, unknown: 0, reason: 'CLASSIFICATION_PENDING'});
+  Object.assign(W[97], {hours: 0, planned_days: 1, planned_hours: 6, authors: 0, bull: 0, bear: 0, neutral: 0, unknown: 0, reason: 'NOT_COLLECTED'});
+  const c = bearChart(d, {all: false}), at = i => c.points()[i - 78];
+  at(100).listeners.click();
+  assert.match(c.metrics(), /看空占比 · 2026-11-02100\.0%/); assert.match(c.metrics(), /1 \/ 1样本极小/); assert.match(c.metrics(), /本周抽样1 天 · 6 小时/);
+  assert.match(c.metrics(), /较上周—/, 'the week before has no share, so no change');
+  at(101).listeners.click();
+  assert.match(c.metrics(), /50\.0%/); assert.match(c.metrics(), /10 \/ 20/); assert.ok(!/样本极小/.test(c.metrics()));
+  assert.match(c.metrics(), /较上周-50\.0 个百分点/, 'against the calendar week right before');
+  at(102).listeners.click();
+  assert.match(c.metrics(), /未抽样（S1 本周没有安排搜索）/); assert.match(c.metrics(), /\$612\.50/, 'QQQ price still shown for a week with no sentiment sample');
+  at(103).listeners.click(); assert.match(c.metrics(), /较上周—/);
+  at(99).listeners.click(); assert.match(c.metrics(), /有采样但无有效作者/);
+  at(98).listeners.click(); assert.match(c.metrics(), /分类尚未完成/);
+  at(97).listeners.click(); assert.match(c.metrics(), /已安排抽样但未采到/);
+  const en = bearChart(d, {lang: 'en', all: false}); en.points()[100 - 78].listeners.click();
+  assert.match(en.metrics(), /1 \/ 1tiny sample/); assert.deepEqual(texts(en.chart).filter(x => han.test(x)), []);
+  assert.match(texts(c.chart).join(' '), /不代表整周 X 上的市场情绪/);
+});
+
 test('weekly view: on by default once the final build has weeks, 26-week window, uncollected weeks break the line', () => {
   for (const lang of ['zh', 'en']) {
     const w = weekly(), c = bearChart(w, {lang, all: false});

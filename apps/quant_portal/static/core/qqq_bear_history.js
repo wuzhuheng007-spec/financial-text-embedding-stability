@@ -106,8 +106,8 @@
     compare.append(bullBox, document.createTextNode(t(' 叠加看多占比', ' Overlay bullish share')));
     tools.append(granBox, spanLabel, pickLabel, compare);
     const weekNote = el('p', 'qb-note', weekly
-      ? t('按周：S1 每月只搜索抽中的几天，没有搜索小时的周标为“未采集”，断线，不用相邻周补。',
-          'Weekly: S1 searches a few sampled days a month; a week without a search hour is marked "not collected", the line breaks and no neighbour fills it.')
+      ? t('按周：每周的数值只来自 S1 当周抽中的 1–3 天搜索小时里发帖的作者，不代表整周 X 上的市场情绪。没有抽样、抽样未采到、有采样但无有效作者、分类未完成的周分别标出原因，比例留空并断线，不用相邻周补；较上周只和紧邻的上一日历周比较。',
+          'Weekly: each value comes only from authors posting in the 1-3 sampled days of S1 search hours that week; it is not the market mood of the whole week on X. Weeks not sampled, sampled but not collected, sampled with no eligible author, or not yet classified are marked with their reason, left empty and the line breaks; no neighbour fills them. Week over week compares only with the calendar week right before.')
       : t('按周分组要等 S1 全量分类完成后提供（S1 每月抽 4 天，近两年约 67 周有搜索数据）。现在显示按月。',
           'Weekly groups arrive with the full S1 classification (S1 samples 4 days a month; about 67 of the last 104 weeks have searches). Monthly for now.'));
 
@@ -157,6 +157,13 @@
       tableWrap);
     box.append(head, desc, apart, tools, weekNote, metrics, counts, brush, cards, legend, explain);
 
+    function missingText(r) {                      // why a period has no share; a week says which of the four reasons
+      const why = {NOT_SAMPLED: t('未抽样（S1 本周没有安排搜索）', 'not sampled (S1 scheduled no search this week)'),
+        NOT_COLLECTED: t('已安排抽样但未采到', 'sampled but nothing collected'),
+        NO_ELIGIBLE_AUTHOR: t('有采样但无有效作者', 'sampled, no eligible author'),
+        CLASSIFICATION_PENDING: t('分类尚未完成', 'classification not finished')}[r.reason];
+      return why || (r.hours === 0 ? t('未采集（本期无搜索小时）', 'not collected (no search hour)') : t('缺值（有效作者为 0）', 'missing (no eligible author)'));
+    }
     function fill() {                               // everything that depends on the grouping but not on the window
       const rows = rowsOf(), g = G();
       for (const k in granButtons) granButtons[k].setAttribute('aria-pressed', String(k === gran));
@@ -315,10 +322,13 @@
       spanPick.selectedIndex = spanIdx;
       for (const k in priceButtons) priceButtons[k].setAttribute('aria-pressed', String(k === priceMode));
       metrics.replaceChildren();
-      const add = (name, value, cls = '') => { const d = el('div'); d.append(el('small', '', name), el('strong', cls, value)); metrics.append(d); };
+      const add = (name, value, cls = '') => { const d = el('div'), v = el('strong', cls, value); d.append(el('small', '', name), v); metrics.append(d); return v; };
       add(t('看空占比', 'Bearish share') + ' · ' + nameOf(selected),
-        n ? pct(share(r, 'bear')) : r.hours === 0 ? t('未采集（本期无搜索小时）', 'not collected (no search hour)') : t('缺值（有效作者为 0）', 'missing (no eligible author)'), 'qb-hot');
-      add(t('看空人数 / 有效作者数', 'Bearish / eligible authors'), `${r.bear} / ${n}`);
+        n ? pct(share(r, 'bear')) : missingText(r), 'qb-hot');
+      const ratio = add(t('看空人数 / 有效作者数', 'Bearish / eligible authors'), `${r.bear} / ${n}`);
+      if (n > 0 && n < 5) ratio.append(el('small', 'qb-thin-note', t('样本极小', 'tiny sample')));   // 1 / 1 is 100 %, but from one author
+      if (gran === 'week' && r.planned_hours != null)
+        add(t('本周抽样', 'Sampled this week'), r.planned_hours ? t(`${r.planned_days} 天 · ${r.planned_hours} 小时`, `${r.planned_days} d · ${r.planned_hours} h`) : t('未抽样', 'not sampled'));
       add(t('上期占比', 'Previous period') + (prev ? ' · ' + nameOf(selected - 1) : ''), prev ? pct(share(prev, 'bear')) : '—');
       add(g.prev, pp(change(rows, selected)), 'qb-hot');
       add(t('收盘价', 'Close') + ' · ' + (r.priceDate || '—'), r.close == null ? '—' : '$' + r.close.toFixed(2));
@@ -336,7 +346,7 @@
       cursor(s, 18, 164);
       if (bullBox.checked) trace(s, bulls, ys, 'qb-bull', 2.4);
       trace(s, bears, ys, 'qb-bear', 3.8);
-      idx.forEach(i => { if (!eligible(rows[i])) s.label(xOf(i), ys(0) - 6, rows[i].hours === 0 ? '○' : '×', 'middle', 'qb-axis qb-none'); });
+      idx.forEach(i => { if (!eligible(rows[i])) s.label(xOf(i), ys(0) - 6, rows[i].reason === 'NOT_SAMPLED' || (!rows[i].reason && rows[i].hours === 0) ? '○' : '×', 'middle', 'qb-axis qb-none'); });
       dateTicks(s, 184);
       hits(s, 14, 156, true);
 

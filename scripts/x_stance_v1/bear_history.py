@@ -45,6 +45,7 @@ def monthly_sample(args):
     wgroups = defaultdict(lambda: defaultdict(dict))
     whours = defaultdict(set)
     week_keys = set(weeks(args.as_of))
+    wplan = {w: dict(days=set(), hours=set(), other=0, posts=0) for w in week_keys}     # what S1 scheduled and returned per week
     for unit in data:
         month = unit["month"]
         if month not in months(args.as_of) or unit["day"] > args.as_of or unit["query_id"] != "Q_BARE":
@@ -52,16 +53,21 @@ def monthly_sample(args):
         state = states.get(unit["unit_id"])
         if final and state in (None, "NOT_RUN", "OPEN"):
             raise ValueError("bare-query collection is unfinished")
+        week = week_of(unit["day"])
+        if week in week_keys:
+            wplan[week]["days"].add(unit["day"]); wplan[week]["hours"].add(unit["slice_id"])
+            wplan[week]["other"] += state != "COMPLETE"
         if state != "COMPLETE":
             continue
         hours[month].add(unit["slice_id"])
-        week = week_of(unit["day"])
         if week in week_keys:
             whours[week].add(unit["slice_id"])
         rows = ps.unit_sets(ps.read_pages(args.snapshot, unit["unit_id"]), unit["since_time"], unit["until_time"])["MAIN"]
         for pid, post in rows.items():
             author = ps.author_id(post)
             if author:
+                if week in week_keys:
+                    wplan[week]["posts"] += 1
                 if final:
                     norm = provider.normalize_twitterapi_io(post, now="", batch="", mode="RETROSPECTIVE_VISIBLE_NOW")
                     label = labels.get(pid)
@@ -78,7 +84,8 @@ def monthly_sample(args):
                     groups[month][str(author)][pid] = post["text"]
     coverage = {m: dict(hours=len(hours[m]), authors=len(groups[m])) for m in months(args.as_of)}
     if final:
-        weekly = (author_votes(wgroups), {w: dict(hours=len(whours[w]), authors=len(wgroups[w])) for w in weeks(args.as_of)})
+        weekly = (author_votes(wgroups), {w: dict(hours=len(whours[w]), authors=len(wgroups[w]), planned_days=len(wplan[w]["days"]),
+                                                   planned_hours=len(wplan[w]["hours"]), posts=wplan[w]["posts"]) for w in weeks(args.as_of)})
         return author_votes(groups), coverage, weekly
     picked = []
     for m, authors in groups.items():
@@ -103,6 +110,23 @@ def author_votes(groups):
     return counts
 
 
+WEEK_REASONS = ("NOT_SAMPLED", "NOT_COLLECTED", "NO_ELIGIBLE_AUTHOR", "CLASSIFICATION_PENDING")
+
+
+def week_reason(cov, counts=None, pending=False):
+    """Why a week has no share, or None when it has one. S1 searches a few sampled days a month, so most gaps are weeks
+    the plan never sampled; a sampled week can still return nothing, or only posts with no direction."""
+    if not cov["planned_hours"]:
+        return "NOT_SAMPLED"
+    if not cov["hours"]:
+        return "NOT_COLLECTED"
+    if pending:
+        return "CLASSIFICATION_PENDING"
+    if counts is None or not sum(counts[s] for s in ("bull", "bear", "neutral")):
+        return "NO_ELIGIBLE_AUTHOR"
+    return None
+
+
 def week_of(day):
     d = date.fromisoformat(day)
     return (d - timedelta(days=d.weekday())).isoformat()
@@ -124,6 +148,71 @@ def months(as_of):
     d = date.fromisoformat(as_of)
     last = d.year * 12 + d.month - 1
     return [f"{i//12:04d}-{i%12+1:02d}" for i in range(last-23, last+1)]
+
+
+def coverage(args):
+    """Per-week coverage from the snapshot, with or without labels (a progress file counts what is classified so far).
+    One row per calendar week: what S1 scheduled, what returned, posts with an author, how many are classified, and,
+    once every post of the week is classified, one vote per author. Private CSV: counts only, no text, no ids."""
+    sys.path.insert(0, str(args.research))
+    from scripts.qqq_x_10y import probe_summary as ps
+    from scripts.x_stance_v1 import provider
+    data = json.loads(args.plan.read_bytes())
+    with sqlite3.connect((args.snapshot / "probe_ledger.sqlite3").resolve().as_uri() + "?mode=ro", uri=True) as db:
+        states = dict(db.execute("SELECT unit_id,status FROM probe_units"))
+    labels = {}
+    if args.labels:
+        with args.labels.open(encoding="utf-8") as f:
+            for line in f:
+                r = json.loads(line)
+                if args.identity and r.get("inference_identity") not in (None, args.identity):
+                    raise ValueError("unexpected inference identity")
+                labels[r["post_id"]] = r
+    keys = weeks(args.as_of)
+    plan = {w: dict(days=set(), hours=set(), done=set(), other=0) for w in keys}
+    posts = {w: {} for w in keys}
+    for unit in data:
+        if unit["month"] not in months(args.as_of) or unit["day"] > args.as_of or unit["query_id"] != "Q_BARE":
+            continue
+        w = week_of(unit["day"])
+        if w not in plan:
+            continue
+        state = states.get(unit["unit_id"])
+        plan[w]["days"].add(unit["day"]); plan[w]["hours"].add(unit["slice_id"])
+        if state != "COMPLETE":
+            plan[w]["other"] += 1
+            continue
+        plan[w]["done"].add(unit["slice_id"])
+        for pid, post in ps.unit_sets(ps.read_pages(args.snapshot, unit["unit_id"]), unit["since_time"], unit["until_time"])["MAIN"].items():
+            author = ps.author_id(post)
+            if author:
+                norm = provider.normalize_twitterapi_io(post, now="", batch="", mode="RETROSPECTIVE_VISIBLE_NOW")
+                posts[w][pid] = (str(author), norm["text_hash"] if norm["author_text"].strip() else None)
+    out = []
+    for w in keys:
+        items, pl = posts[w], plan[w]
+        need = {pid: v for pid, v in items.items() if v[1] is not None}
+        done = {pid for pid, (_, th) in need.items() if pid in labels and labels[pid].get("text_hash") == th}
+        cov = dict(planned_hours=len(pl["hours"]), hours=len(pl["done"]))
+        pending = len(done) < len(need)
+        counts = None
+        if not pending:
+            g = defaultdict(dict)
+            for pid, (author, th) in items.items():
+                g[author][pid] = "unknown" if th is None else {"bullish": "bull", "bearish": "bear", "neutral": "neutral"}.get(labels[pid]["label_class"], "unknown")
+            counts = author_votes({w: g})[w]
+        reason = week_reason(cov, counts, pending)
+        out.append(dict(week=w, planned_days=len(pl["days"]), planned_hours=len(pl["hours"]), complete_hours=len(pl["done"]),
+                        truncated_or_failed_hours=pl["other"], posts_with_author=len(items), posts_to_classify=len(need),
+                        posts_classified=len(done), authors=len({a for a, _ in items.values()}),
+                        bull=counts["bull"] if counts else None, bear=counts["bear"] if counts else None,
+                        neutral=counts["neutral"] if counts else None, unknown=counts["unknown"] if counts else None,
+                        share_shown=reason is None, reason=reason or ""))
+    with args.output.open("w", encoding="utf-8", newline="") as f:
+        w_ = csv.DictWriter(f, list(out[0])); w_.writeheader(); w_.writerows(out)
+    summary = Counter(r["reason"] or "SHOWN" for r in out)
+    summary["weeks"] = len(out); summary["weeks_with_complete_hours"] = sum(r["complete_hours"] > 0 for r in out)
+    print(json.dumps(dict(summary), indent=1))
 
 
 def build(args):
@@ -166,9 +255,9 @@ def build(args):
         for w in weeks(args.as_of):
             stop = min((date.fromisoformat(w) + timedelta(days=6)).isoformat(), args.as_of)
             last = max((d for d in quotes if w <= d <= stop), default=None)
-            c = wcounts[w]
-            extra["weeks"].append(dict(week=w, **wcoverage[w], **{s: c[s] for s in ("bull","bear","neutral","unknown")},
-                                       priceDate=last, close=quotes.get(last)))
+            c, cov = wcounts[w], wcoverage[w]
+            extra["weeks"].append(dict(week=w, **cov, **{s: c[s] for s in ("bull","bear","neutral","unknown")},
+                                       reason=week_reason(cov, c), priceDate=last, close=quotes.get(last)))
     latest = sorted(day for day in quotes if day <= args.as_of)[-90:]
     import tempfile
     with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=args.output.parent, delete=False) as f:
@@ -180,12 +269,14 @@ def build(args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["draw","build","final"])
+    parser.add_argument("command", choices=["draw","build","final","coverage"])
     parser.add_argument("--as-of", required=True)
     for name in ("research","plan","snapshot","output","labels","daily","tail"):
         parser.add_argument("--"+name, type=Path, required=name in ("research","plan","snapshot","output"))
     parser.add_argument("--identity", help="Expected full inference identity for final merged S1 labels")
     args = parser.parse_args()
+    if args.command == "coverage":
+        coverage(args); sys.exit(0)
     if args.command != "draw" and not (args.labels and args.daily and args.tail):
         parser.error("build and final require labels, daily prices and the price tail")
     if args.command == "final" and (not args.identity or len(args.identity) != 64):
