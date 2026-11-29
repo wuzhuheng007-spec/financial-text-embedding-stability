@@ -11,3 +11,5 @@
 .qb-method{margin-top:12px}.qb-method summary{cursor:pointer}.qb-table{border-collapse:collapse;width:100%;white-space:nowrap;font-variant-numeric:tabular-nums}.qb-table th,.qb-table td{padding:7px 10px;text-align:right;border-bottom:1px solid #354153}
 .xs-main .xs-c-bullish,.xs-main .xs-c-neutral{opacity:.48}.qb-recent-bear{stroke:#ffac9d;stroke-width:2.4}.qb-recent-point{fill:#ffac9d;stroke:#4b292b;stroke-width:1}
 @media(max-width:620px){.qb-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.qb-metrics small,.qb-desc,.qb-apart,.qb-legend{font-size:12px}.qb-period{font-size:12px}.qb-scroll svg{min-width:0}.qb-axis{font-size:15px}.qb-tools{gap:8px}}
+/* X stance section at phone width in English (found on the live page): long labels must wrap, a select must shrink */
+#x-stance .setting-row>select{min-width:0;flex:1 1 0;width:0}#x-stance .tag{white-space:normal;max-width:100%;overflow-wrap:anywhere}
