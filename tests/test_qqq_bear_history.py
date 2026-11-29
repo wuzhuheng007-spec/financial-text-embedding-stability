@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts.x_stance_v1.bear_history import months
+from scripts.x_stance_v1.bear_history import author_votes, months, week_of, weeks
 from scripts.x_stance_v1.bear_history_read import read
 
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "qqq_bear_history_synthetic.json"
@@ -58,3 +58,45 @@ def test_unreadable_or_oversized_sidecar_is_refused(tmp_path):
 def test_display_closes_stay_inside_the_window():
     d = read(FIXTURE)
     assert all("2024-12" <= day[:7] and day <= d["asOf"] for day in d["displayCloses"])
+
+
+def test_weeks_run_monday_to_sunday_inside_the_window():
+    w = weeks("2026-11-29")
+    assert (len(w), w[0], w[-1]) == (104, "2024-12-02", "2026-11-23")        # first Monday on or after 2024-12-01
+    assert weeks("2026-11-30")[-1] == "2026-11-30" and week_of("2026-11-29") == "2026-11-23" and week_of("2026-11-23") == "2026-11-23"
+
+
+def test_one_vote_per_author_per_period_ties_neutral():
+    groups = {"2026-11-23": {"a": {"1": "bear", "2": "bear", "3": "bull"}, "b": {"4": "bull", "5": "bear"},
+                             "c": {"6": "unknown"}, "d": {"7": "neutral", "8": "unknown"}}}
+    assert dict(author_votes(groups)["2026-11-23"]) == {"bear": 1, "neutral": 2, "unknown": 1}
+
+
+def _with_weeks():
+    payload = json.loads(FIXTURE.read_bytes())
+    payload["method"] = "s1-bare-author-month-final-v1"
+    payload["weeks"] = [dict(week=w, hours=0 if i % 3 == 2 else 6, authors=0 if i % 3 == 2 else 9, bull=0 if i % 3 == 2 else 3,
+                             bear=0 if i % 3 == 2 else 2, neutral=0 if i % 3 == 2 else 3, unknown=0 if i % 3 == 2 else 1,
+                             priceDate=None if i % 3 == 2 else w, close=None if i % 3 == 2 else 500.0 + i)
+                        for i, w in enumerate(weeks(payload["asOf"]))]
+    return payload
+
+
+def test_final_sidecar_with_weeks_reads(tmp_path):
+    d = read(_write(tmp_path, _with_weeks()))
+    assert len(d["weeks"]) == 104 and d["weeks"][2]["hours"] == 0 and d["weeks"][2]["close"] is None
+    assert "weeks" not in read(FIXTURE)
+
+
+@pytest.mark.parametrize("damage", [
+    lambda p: p.update(method="s1-bare-author-month-text-review-v1"),                    # weeks only come with the final build
+    lambda p: p["weeks"].pop(7),                                                         # a missing week
+    lambda p: p["weeks"][3].update(priceDate="2024-12-30"),                              # price dated in another week
+    lambda p: p["weeks"][-1].update(priceDate="2026-11-30", close=1.0),                  # price after the as-of day
+    lambda p: p["weeks"][2].update(authors=3, bear=3),                                   # votes in a week with no search hour
+    lambda p: p["weeks"][0].update(bull=99),                                             # more votes than authors
+])
+def test_damaged_weeks_are_refused(tmp_path, damage):
+    payload = _with_weeks()
+    damage(payload)
+    assert read(_write(tmp_path, payload)) is None

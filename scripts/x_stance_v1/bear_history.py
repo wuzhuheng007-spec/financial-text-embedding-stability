@@ -1,4 +1,7 @@
-"""Build the QQQ monthly panel from a read-only S1 snapshot. Private review inputs never go to the portal."""
+"""Build the QQQ monthly panel from a read-only S1 snapshot. Private review inputs never go to the portal.
+
+The final build also writes Monday-to-Sunday weeks. S1 searches a few sampled days per month, so a week can have
+no search hour at all; such a week is written with hours=0 and no votes, never filled from its neighbours."""
 import argparse
 import csv
 import hashlib
@@ -7,7 +10,7 @@ import os
 import sqlite3
 import sys
 from collections import Counter, defaultdict
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 
@@ -39,6 +42,9 @@ def monthly_sample(args):
                 labels[r["post_id"]] = r
     groups = defaultdict(lambda: defaultdict(dict))
     hours = defaultdict(set)
+    wgroups = defaultdict(lambda: defaultdict(dict))
+    whours = defaultdict(set)
+    week_keys = set(weeks(args.as_of))
     for unit in data:
         month = unit["month"]
         if month not in months(args.as_of) or unit["day"] > args.as_of or unit["query_id"] != "Q_BARE":
@@ -49,6 +55,9 @@ def monthly_sample(args):
         if state != "COMPLETE":
             continue
         hours[month].add(unit["slice_id"])
+        week = week_of(unit["day"])
+        if week in week_keys:
+            whours[week].add(unit["slice_id"])
         rows = ps.unit_sets(ps.read_pages(args.snapshot, unit["unit_id"]), unit["since_time"], unit["until_time"])["MAIN"]
         for pid, post in rows.items():
             author = ps.author_id(post)
@@ -63,17 +72,14 @@ def monthly_sample(args):
                     else:
                         vote = {"bullish":"bull","bearish":"bear","neutral":"neutral"}.get(label["label_class"], "unknown")
                     groups[month][str(author)][pid] = vote
+                    if week in week_keys:
+                        wgroups[week][str(author)][pid] = vote
                 else:
                     groups[month][str(author)][pid] = post["text"]
     coverage = {m: dict(hours=len(hours[m]), authors=len(groups[m])) for m in months(args.as_of)}
     if final:
-        counts = defaultdict(Counter)
-        for month, authors in groups.items():
-            for items in authors.values():
-                votes = Counter(s for s in items.values() if s != "unknown")
-                leaders = [k for k in votes if votes[k] == max(votes.values())]
-                counts[month][leaders[0] if len(leaders) == 1 else "neutral" if leaders else "unknown"] += 1
-        return counts, coverage
+        weekly = (author_votes(wgroups), {w: dict(hours=len(whours[w]), authors=len(wgroups[w])) for w in weeks(args.as_of)})
+        return author_votes(groups), coverage, weekly
     picked = []
     for m, authors in groups.items():
         rank = lambda a: digest("qqq-author-month-v1|" + m + "|" + a)
@@ -83,7 +89,35 @@ def monthly_sample(args):
             blind = digest("qqq-blind-v1|" + pid)
             picked.append(dict(key=blind, month=m, text=posts[pid], text_sha256=digest(posts[pid])))
     picked.sort(key=lambda r: r["key"])
-    return picked, coverage
+    return picked, coverage, None
+
+
+def author_votes(groups):
+    """One vote per author per period: the majority of that author's valid posts, ties neutral."""
+    counts = defaultdict(Counter)
+    for period, authors in groups.items():
+        for items in authors.values():
+            votes = Counter(s for s in items.values() if s != "unknown")
+            leaders = [k for k in votes if votes[k] == max(votes.values())]
+            counts[period][leaders[0] if len(leaders) == 1 else "neutral" if leaders else "unknown"] += 1
+    return counts
+
+
+def week_of(day):
+    d = date.fromisoformat(day)
+    return (d - timedelta(days=d.weekday())).isoformat()
+
+
+def weeks(as_of):
+    """Monday starts of the weeks that lie inside the 24-month window: from the first Monday on or after its first day
+    to the week holding the as-of day."""
+    first = date.fromisoformat(months(as_of)[0] + "-01")
+    d, end = first + timedelta(days=(7 - first.weekday()) % 7), date.fromisoformat(week_of(as_of))
+    out = []
+    while d <= end:
+        out.append(d.isoformat())
+        d += timedelta(days=7)
+    return out
 
 
 def months(as_of):
@@ -93,7 +127,7 @@ def months(as_of):
 
 
 def build(args):
-    rows, coverage = monthly_sample(args)
+    rows, coverage, weekly = monthly_sample(args)
     if args.command == "draw":
         args.output.write_text(json.dumps(rows, ensure_ascii=False), encoding="utf-8")
         return
@@ -125,10 +159,20 @@ def build(args):
         c = counts[m]
         result.append(dict(month=m, **coverage[m], **{s: c[s] for s in ("bull","bear","neutral","unknown")},
                            priceDate=last, close=quotes.get(last)))
+    extra = {}
+    if weekly:
+        wcounts, wcoverage = weekly
+        extra["weeks"] = []
+        for w in weeks(args.as_of):
+            stop = min((date.fromisoformat(w) + timedelta(days=6)).isoformat(), args.as_of)
+            last = max((d for d in quotes if w <= d <= stop), default=None)
+            c = wcounts[w]
+            extra["weeks"].append(dict(week=w, **wcoverage[w], **{s: c[s] for s in ("bull","bear","neutral","unknown")},
+                                       priceDate=last, close=quotes.get(last)))
     latest = sorted(day for day in quotes if day <= args.as_of)[-90:]
     import tempfile
     with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=args.output.parent, delete=False) as f:
-        json.dump(dict(asOf=args.as_of, method=method, months=result,
+        json.dump(dict(asOf=args.as_of, method=method, months=result, **extra,
                        displayCloses={d: quotes[d] for d in latest if d <= args.as_of}), f, indent=2)
         tmp = f.name
     os.replace(tmp, args.output)

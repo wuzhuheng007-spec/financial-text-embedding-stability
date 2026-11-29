@@ -1,9 +1,9 @@
 """Read an atomically published aggregate beside the stance store; return only public numeric fields."""
 import json
 import math
-from datetime import date
+from datetime import date, timedelta
 
-from .bear_history import months
+from .bear_history import months, weeks
 
 
 def _price(value):
@@ -36,8 +36,27 @@ def read(path):
             elif not (_price(value) and day.startswith(r["month"] + "-") and date.fromisoformat(day) <= end):
                 return None
             out.append(dict(month=r["month"], **counts, priceDate=day, close=value))
+        week_rows = None
+        if "weeks" in blob:                                   # only the final full-S1 build has weeks
+            if method != "s1-bare-author-month-final-v1" or [r["week"] for r in blob["weeks"]] != weeks(end.isoformat()):
+                return None
+            week_rows = []
+            for r in blob["weeks"]:
+                counts = {k: r[k] for k in ("hours", "authors", "bull", "bear", "neutral", "unknown")}
+                if not all(type(v) is int and v >= 0 for v in counts.values()):
+                    return None
+                if sum(counts[k] for k in ("bull", "bear", "neutral", "unknown")) > counts["authors"] or (counts["hours"] == 0 and counts["authors"]):
+                    return None
+                day, value, first = r["priceDate"], r["close"], date.fromisoformat(r["week"])
+                if not (day is None and value is None) and not (
+                        _price(value) and first <= date.fromisoformat(day) <= min(end, first + timedelta(days=6))):
+                    return None
+                week_rows.append(dict(week=r["week"], **counts, priceDate=day, close=value))
         prices = {day: price for day, price in blob["displayCloses"].items()
                   if expected[0] <= day[:7] and date.fromisoformat(day) <= end and _price(price)}
-        return dict(asOf=end.isoformat(), method=method, months=out, displayCloses=prices)
+        result = dict(asOf=end.isoformat(), method=method, months=out, displayCloses=prices)
+        if week_rows is not None:
+            result["weeks"] = week_rows
+        return result
     except (AttributeError, ValueError, OSError, KeyError, TypeError, OverflowError):
         return None

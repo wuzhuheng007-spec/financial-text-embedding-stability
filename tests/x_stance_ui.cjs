@@ -33,17 +33,24 @@ class ChartElement extends El {
   focus() { this.focused = true; }
   querySelector() { return this.all(e => e.attrs.tabindex === '0')[0]; }
 }
-function bearChart(payload, {lang = 'zh', mobile = false} = {}) {
+function bearChart(payload, {lang = 'zh', mobile = false, all = true} = {}) {
   const document = {documentElement: {dataset: {language: lang}, lang}, createElement: t => new ChartElement(t),
     createElementNS: (_, t) => new ChartElement(t), createTextNode: t => new Text(t)};
   const window = {matchMedia: () => ({matches: mobile})};
   vm.runInNewContext(fs.readFileSync(path.join(core, 'qqq_bear_history.js'), 'utf8'), {window, document});
   const chart = window.qqqBearHistory.mount(payload);
   const one = cls => chart.all(e => e.className === cls)[0];
-  return {chart, metrics: () => one('qb-metrics').textContent, counts: () => one('qb-counts').textContent, select: chart.all(e => e.tagName === 'select')[0],
-    points: () => chart.all(e => e.attrs.role === 'button'), svgOf: () => one('qb-scroll').children[0], api: window.qqqBearHistory};
+  const selects = chart.all(e => e.tagName === 'select'), cards = () => chart.all(e => e.className === 'qb-scroll').map(e => e.children[0]);
+  const c = {chart, metrics: () => one('qb-metrics').textContent, counts: () => one('qb-counts').textContent, span: selects[0], select: selects[1],
+    points: () => chart.all(e => e.attrs.role === 'button' && e.tagName === 'rect'), svgOf: () => cards()[0], changeSvg: () => cards()[1], priceSvg: () => cards()[2],
+    brush: one('qb-brush-plot'), brushText: () => one('qb-brush-text').textContent, api: window.qqqBearHistory,
+    buttons: () => chart.all(e => e.tagName === 'button'), texts: svgEl => svgEl.all(e => e.tagName === 'text').map(e => e.textContent)};
+  c.setSpan = n => { c.span.value = String(n); c.span.listeners.change(); };
+  if (all) c.setSpan(payload.months.length);
+  return c;
 }
 const SYNTH = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures/qqq_bear_history_synthetic.json'), 'utf8'));
+const NO_HOVER = ['mouseover', 'mouseenter', 'mousemove', 'pointerover', 'pointerenter', 'scroll', 'wheel'];
 
 test('two-year chart: eligible denominator, signed change in points, explicit month selection (synthetic, zh / en, phone / desktop)', () => {
   for (const lang of ['zh', 'en']) for (const mobile of [true, false]) {
@@ -53,18 +60,20 @@ test('two-year chart: eligible denominator, signed change in points, explicit mo
     assert.match(c.metrics(), /0\.0%/);                          // eligible authors and no bearish vote is 0 %, not missing
     assert.ok(c.metrics().includes('-33.3' + unit), c.metrics());
     assert.match(c.metrics(), /33\.3%/);                         // the previous month's share is shown
-    for (const k of ['mouseover', 'mouseenter', 'mousemove', 'pointerover', 'scroll', 'wheel']) assert.equal(c.points()[22].listeners[k], undefined);
+    for (const k of NO_HOVER) { assert.equal(c.points()[22].listeners[k], undefined); assert.equal(c.brush.listeners[k], undefined); }
     c.points()[22].listeners.click();
     assert.match(c.metrics(), /4 \/ 12/); assert.match(c.metrics(), /33\.3%/);
     assert.ok(c.points()[22].focused, 'after a click the chosen month keeps keyboard focus, so the arrow keys work at once');
-    const ticks = c.svgOf().all(e => e.tagName === 'text' && /^\d{4}-\d{2}\*?$/.test(e.textContent)).map(e => e.textContent);
-    assert.deepEqual(ticks, ['2024-12', '2025-06', '2025-12', '2026-11*'], 'no month label crowds the last one');
+    const ticks = c.texts(c.svgOf()).filter(s => /^\d{4}-\d{2}\*?$/.test(s));
+    assert.equal(ticks[0], '2024-12'); assert.equal(ticks[ticks.length - 1], '2026-11*');
+    assert.ok(ticks.length >= 4 && ticks.length <= 7, ticks.join());
     assert.match(c.counts(), lang === 'zh' ? /看多 2 · 看空 4 · 中性 6 · 排除 4/ : /bullish 2 · bearish 4 · neutral 6 · excluded 4/);
     c.points()[22].listeners.keydown({key: 'Home', preventDefault() {}});
     assert.equal(c.select.selectedIndex, 0);
     c.points()[0].listeners.keydown({key: 'ArrowRight', preventDefault() {}});
     assert.equal(c.select.selectedIndex, 1);
     assert.equal(c.chart.all(e => e.tagName === 'tr').length, 25);
+    assert.equal(c.chart.all(e => e.className === 'qb-card').length, 3, 'share, change and price each sit in their own frame');
     if (lang === 'en') assert.deepEqual(texts(c.chart).filter(s => han.test(s)), []);
   }
 });
@@ -79,7 +88,7 @@ test('two-year chart: a month with no eligible author has no share, breaks the l
   c.points()[i + 1].listeners.click();
   assert.match(c.metrics(), /较上月—/);
   const xs = c.svgOf().all(e => e.tagName === 'line' && e.attrs.class === 'qb-bear').map(l => [Number(l.attrs.x1), Number(l.attrs.x2)]);
-  const gapX = c.svgOf().all(e => e.attrs.role === 'button')[i];
+  const gapX = c.points()[i];
   const mid = Number(gapX.attrs.x) + Number(gapX.attrs.width) / 2;
   assert.ok(!xs.some(([a, b]) => a < mid && b > mid), 'the bear line must not bridge the empty month');
   assert.equal(xs.length, 24 - 1 - 2);                             // 23 joins, minus the two that touch the empty month
@@ -89,7 +98,84 @@ test('two-year chart: a month without an eligible price leaves the price line br
   const c = bearChart(SYNTH), i = SYNTH.months.findIndex(r => r.month === '2025-06');
   c.points()[i].listeners.click();
   assert.match(c.metrics(), /收盘价 · —\s*—/);
-  assert.equal(c.svgOf().all(e => e.tagName === 'circle' && e.attrs.class === 'qb-price').length, 23);
+  assert.equal(c.api.move(SYNTH.months, i), null); assert.equal(c.api.move(SYNTH.months, i + 1), null);
+  assert.equal(c.priceSvg().all(e => e.tagName === 'circle' && e.attrs.class === 'qb-price').length, 23);
+});
+
+test('two-year chart: price defaults to the move since the window start, on an axis fitted to the window; the close is one tap away', () => {
+  const c = bearChart(SYNTH), rows = SYNTH.months;
+  const labels = c.texts(c.priceSvg()).filter(s => /%$/.test(s));
+  assert.ok(labels.length >= 3 && labels.includes('0%'), labels.join());
+  assert.equal(c.priceSvg().all(e => e.attrs.class === 'qb-zero').length, 1);
+  assert.ok(c.priceSvg().all(e => e.tagName === 'polygon').length > 0, 'up / down shading from the start');
+  const circles = c.priceSvg().all(e => e.tagName === 'circle' && e.attrs.class === 'qb-price').length;
+  c.buttons().find(b => b.textContent === '收盘价').listeners.click();
+  const closes = c.texts(c.priceSvg()).filter(s => /^\d+$/.test(s)).map(Number);
+  const prices = rows.map(r => r.close).filter(Number.isFinite), lo = Math.min(...prices), hi = Math.max(...prices);
+  assert.ok(closes[0] <= lo && closes[0] > lo * 0.8 && closes[closes.length - 1] >= hi, 'the close axis hugs the window, it does not start at zero: ' + closes.join());
+  assert.equal(c.priceSvg().all(e => e.tagName === 'circle').length, circles);
+  assert.deepEqual(c.api.ticks(0, 10, 4), [0, 2.5, 5, 7.5, 10]);
+});
+
+test('two-year chart: a window of 12 months by default; the strip moves and resizes it by drag, buttons and keys', () => {
+  for (const mobile of [true, false]) {
+    const c = bearChart(SYNTH, {mobile, all: false}), W = mobile ? 450 : 860;
+    assert.equal(c.points().length, 12);
+    assert.match(c.brushText(), /^2025-12 — 2026-11\* · 12 月$/);
+    assert.equal(c.select.selectedIndex, 23);
+    c.brush.listeners.keydown({key: 'ArrowLeft', preventDefault() {}});
+    assert.match(c.brushText(), /^2025-11 — 2026-10 · 12 月$/);
+    assert.equal(c.select.selectedIndex, 22, 'the selection stays inside the window');
+    const px = W / 23;                                            // the strip spans the 24 months over its width
+    c.brush.listeners.pointerdown({clientX: px * 16, preventDefault() {}});          // inside the frame: move it
+    c.brush.listeners.pointermove({clientX: px * 10});
+    c.brush.listeners.pointerup({});
+    assert.match(c.brushText(), /^2025-05 — 2026-04 · 12 月$/);
+    c.brush.listeners.pointermove({clientX: px * 2});                               // no button held: nothing moves
+    assert.match(c.brushText(), /^2025-05 — 2026-04/);
+    c.brush.listeners.pointerdown({clientX: px * 16.5, preventDefault() {}});        // the right edge: resize
+    c.brush.listeners.pointermove({clientX: px * 12.5});
+    c.brush.listeners.pointerup({});
+    assert.match(c.brushText(), /^2025-05 — 2025-12 · 8 月$/);
+    assert.equal(c.points().length, 8);
+    c.buttons().find(b => b.textContent === '›').listeners.click();
+    assert.match(c.brushText(), /^2025-09 — 2026-04 · 8 月$/);
+    c.brush.listeners.keydown({key: 'End', preventDefault() {}});
+    assert.match(c.brushText(), /— 2026-11\* · 8 月$/);
+    c.points()[7].listeners.keydown({key: 'ArrowLeft', preventDefault() {}});
+    c.points()[0].listeners.keydown({key: 'ArrowLeft', preventDefault() {}});      // past the left edge: the window follows
+    assert.match(c.brushText(), /^2026-03 — 2026-10 · 8 月$/);
+  }
+});
+
+function weekly() {
+  const d = JSON.parse(JSON.stringify(SYNTH)); d.method = 's1-bare-author-month-final-v1'; d.weeks = [];
+  for (let i = 0, t = Date.parse('2024-12-02T00:00:00Z'); i < 104; i++, t += 7 * 864e5) {
+    const week = new Date(t).toISOString().slice(0, 10), off = i % 3 === 2;
+    d.weeks.push(off ? {week, hours: 0, authors: 0, bull: 0, bear: 0, neutral: 0, unknown: 0, priceDate: null, close: null}
+      : {week, hours: 6, authors: 30, bull: 10, bear: 4 + (i % 5), neutral: 12, unknown: 2, priceDate: week, close: 500 + i});
+  }
+  return d;
+}
+
+test('weekly view: on by default once the final build has weeks, 26-week window, uncollected weeks break the line', () => {
+  for (const lang of ['zh', 'en']) {
+    const w = weekly(), c = bearChart(w, {lang, all: false});
+    assert.equal(c.points().length, 26);
+    assert.match(c.brushText(), lang === 'zh' ? /^2026-06-01 — 2026-11-23 · 26 周$/ : /^2026-06-01 — 2026-11-23 · 26 weeks$/);
+    const off = c.points().findIndex((p, k) => w.weeks[78 + k].hours === 0);
+    c.points()[off].listeners.click();
+    assert.match(c.metrics(), lang === 'zh' ? /未采集（本期无搜索小时）/ : /not collected \(no search hour\)/);
+    assert.ok(c.texts(c.svgOf()).includes('○'));
+    c.buttons().find(b => b.textContent === (lang === 'zh' ? '按月' : 'Monthly')).listeners.click();
+    assert.equal(c.points().length, 12);
+    if (lang === 'en') assert.deepEqual(texts(c.chart).filter(s => han.test(s)), []);
+  }
+  const m = bearChart(SYNTH, {all: false}), weekBtn = m.buttons().find(b => b.textContent === '按周');
+  assert.equal(weekBtn.disabled, true, 'no weeks in the sampled build: the weekly button is off and says why');
+  assert.match(weekBtn.title, /S1 全量分类/);
+  weekBtn.listeners.click();
+  assert.equal(m.points().length, 12);
 });
 
 function mount(payload) {
