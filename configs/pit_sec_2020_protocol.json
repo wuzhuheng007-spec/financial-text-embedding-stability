@@ -1,0 +1,61 @@
+{
+ "schema": "pit_sec_2020_protocol_v1",
+ "frozen_before_any_fetch_or_inference": true,
+ "question": "For the same set of company 10-Q MD&A texts all visible on one date, does changing the language model's training cutoff move nearest neighbours more than a fixed change of chunk length?",
+ "unit": "company at the as-of disclosure cut; this first round (five companies) validates the method only",
+ "as_of": "2020-12-31T23:59:59 America/New_York",
+ "companies": [
+  {"ticker": "AAPL", "cik": "0000320193"},
+  {"ticker": "MSFT", "cik": "0000789019"},
+  {"ticker": "AMZN", "cik": "0001018724"},
+  {"ticker": "GOOGL", "cik": "0001652044"},
+  {"ticker": "META", "cik": "0001326801", "note": "filed as Facebook, Inc. in 2020; same CIK"}
+ ],
+ "filing_rule": {
+  "form": "10-Q (original only; 10-Q/A never substituted)",
+  "window": "acceptanceDateTime (America/New_York) from 2020-01-01 00:00:00 to the as-of time",
+  "pick": "latest acceptanceDateTime, then accessionNumber",
+  "visibility": "EDGAR acceptance time; the report period is recorded, never used to infer visibility",
+  "source": "data.sec.gov submissions JSON (recent plus listed history files); document = primaryDocument",
+  "missing": "record the reason; do not replace the company, form or section"
+ },
+ "mdna_rule": {
+  "visible_text": "HTML parsed with script/style dropped; block-level tags and <br> start a new line; entities decoded; NBSP and other Unicode spaces become a space; runs of spaces collapse; empty lines dropped",
+  "start": "a line matching ^item\\s*2\\s*[.:\\-\\u2013\\u2014]?\\s*management.{0,3}s\\s+discussion (case-insensitive), or a line ^item\\s*2\\s*[.:\\-\\u2013\\u2014]?$ whose next line starts with management.{0,3}s discussion",
+  "end": "the first later line matching ^item\\s*3\\s*[.:\\-\\u2013\\u2014]?\\s*quantitative or ^item\\s*4\\s*[.:\\-\\u2013\\u2014]?\\s*controls (or the same split-line forms)",
+  "choice": "among all start lines that have an end, the one with the most text between start and end (table-of-contents entries are short); heading lines themselves excluded",
+  "tables": "kept as their visible text in document order",
+  "text_join": "lines joined with a single newline; text hash = sha256 of the UTF-8 bytes"
+ },
+ "models": {
+  "historical": {"repo": "Diamegs/PIT-4B-201912", "revision": "2fa4c167939f4377025b0384d497605f2c020ceb", "safetensors_sha256": "45e100b618bafeac7ebebad90bd78d91058054c3d433ff9db41e2fbf33ab8c4a"},
+  "later": {"repo": "Diamegs/PIT-4B-202412", "revision": "71fe135d8e936bf899832094a063b18bbe9c2416", "safetensors_sha256": "38072fc6b67258ff7e58edd951508106b5b89c1daf7700c80ebd030c03c7451e"},
+  "identifies": "model-version sensitivity only: the later checkpoint differs in both extra training steps (56,984 vs 32,559) and corpus months",
+  "code": "the repositories' own configuration_pit.py / modeling_pit.py at the pinned revisions (identical bytes in both), read before use; loaded from the local pinned copy",
+  "precision": "bfloat16 weights on CUDA, SDPA attention; hidden states cast to float32 before pooling. A float32 CPU run, if ever made, is reported as a separate configuration"
+ },
+ "design": {
+  "cells": [["PIT-4B-201912", 128], ["PIT-4B-201912", 123], ["PIT-4B-202412", 128], ["PIT-4B-202412", 123]],
+  "tokenizer": "GPT-2 BPE from the pinned repo; both repos must ship byte-identical tokenizer files, else stop and freeze one shared boundary",
+  "body_tokens": "tokenizer(mdna_text, add_special_tokens=False)",
+  "chunks": "consecutive non-overlapping slices of L body tokens starting at token 0; the final shorter remainder is kept as its own chunk; no overlap, no truncation (L < 2048 context)",
+  "special_tokens": "none added (no BOS/EOS); no padding inside a forward pass when lengths are equal; a padded batch uses right padding with an attention mask",
+  "chunk_vector": "final hidden state (after the model's final RMSNorm, hidden_states[-1]) at the last valid body token of the chunk",
+  "company_vector": "equal-weight mean of its chunk vectors, then L2-normalised",
+  "background_only": "the earlier MiniLM 128/123 results are background and not mixed into the four cells; 123 is a stress test with a prior (rank changes were seen there before), so any conclusion needs companies or years not used in choosing it"
+ },
+ "smoke": {
+  "inputs": "short synthetic texts",
+  "checks": ["padding mask: right-padded batch equals unpadded single runs at the last valid token", "last-token index", "finite values", "vector width 4096", "batch order preserved", "single vs batch within tolerance"],
+  "tolerance": {"bfloat16": "cosine >= 0.999 and max abs diff <= 0.05", "float32": "max abs diff <= 1e-4"}
+ },
+ "metrics": {
+  "similarity": "cosine within one cell, self removed; ranks are compared across cells, never coordinates across models",
+  "ranking_order": "descending cosine; exact ties broken by the fixed company order AAPL, MSFT, AMZN, GOOGL, META; exact tie = equal float32 cosine; near tie = gap < 1e-4, flagged",
+  "primary": "Top-2 neighbour turnover per company = 1 - |N_a ∩ N_b| / 2",
+  "comparisons": {"year_at_128": ["PIT-4B-201912@128", "PIT-4B-202412@128"], "year_at_123": ["PIT-4B-201912@123", "PIT-4B-202412@123"],
+                  "chunk_in_201912": ["PIT-4B-201912@128", "PIT-4B-201912@123"], "chunk_in_202412": ["PIT-4B-202412@128", "PIT-4B-202412@123"]},
+  "secondary": ["per cell: 2nd minus 3rd neighbour cosine per company", "per company: Spearman correlation of the other four companies' similarity ranks between cells", "whether the year-vs-chunk conclusion reverses between the two crossings"],
+  "inference": "descriptive only; the ten company pairs share endpoints and are not ten independent replicates; no significance test for five companies"
+ }
+}
