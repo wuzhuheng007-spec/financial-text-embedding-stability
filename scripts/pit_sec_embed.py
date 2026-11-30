@@ -102,8 +102,8 @@ def embed(model, chunks: list[list[int]], device: str, batch: int = 8) -> np.nda
 
 def smoke(model, device: str, tol: dict) -> dict:
     import torch
-    rng = np.random.default_rng(20261130)
-    texts = [list(map(int, rng.integers(100, 50000, n))) for n in (7, 12, 12, 5, 9)]
+    rng = np.random.default_rng(SMOKE_CONFIG["seed"])
+    texts = [list(map(int, rng.integers(100, 50000, n))) for n in SMOKE_CONFIG["lengths"]]
     single = np.stack([embed(model, [t], device, batch=1)[0] for t in texts])
     batched = embed(model, texts, device, batch=len(texts))           # mixed lengths -> right padding + mask
     rev = embed(model, texts[::-1], device, batch=len(texts))[::-1]    # batch order preserved
@@ -123,6 +123,7 @@ def smoke(model, device: str, tol: dict) -> dict:
 
 
 TOL = {"bfloat16": dict(abs=0.05, cos=0.999), "float32": dict(abs=1e-4, cos=0.99999)}
+SMOKE_CONFIG = {"version": "pit-sec-smoke-v1", "seed": 20261130, "lengths": [7, 12, 12, 5, 9]}
 
 
 def main() -> int:
@@ -132,9 +133,11 @@ def main() -> int:
     b.add_argument("--output", type=Path, required=True)
     s = sub.add_parser("smoke"); s.add_argument("--model-dir", type=Path, required=True); s.add_argument("--tiny", action="store_true")
     s.add_argument("--device", default="cpu"); s.add_argument("--dtype", default="float32"); s.add_argument("--output", type=Path, required=True)
+    s.add_argument("--weights-sha256", default=None, help="hash of model.safetensors as verified by the caller")
     r = sub.add_parser("run"); r.add_argument("--model-dir", type=Path, required=True); r.add_argument("--boundaries", type=Path, required=True)
     r.add_argument("--L", type=int, required=True); r.add_argument("--device", default="cuda"); r.add_argument("--dtype", default="bfloat16")
     r.add_argument("--batch", type=int, default=8); r.add_argument("--output", type=Path, required=True)
+    r.add_argument("--weights-sha256", default=None, help="hash of model.safetensors as verified by the caller")
     a = ap.parse_args()
     import torch
     env = dict(torch=torch.__version__, cuda=torch.cuda.is_available(),
@@ -166,6 +169,7 @@ def main() -> int:
         t0 = time.time()
         model = load_model(a.model_dir, a.device, a.dtype, tiny=a.tiny)
         res = dict(model_dir=str(a.model_dir), tiny=a.tiny, device=a.device, dtype=a.dtype, env=env, tolerance=TOL[a.dtype],
+                   weights_sha256=a.weights_sha256, embed_code_sha256=sha(Path(__file__)), smoke_config=SMOKE_CONFIG,
                    **smoke(model, a.device, TOL[a.dtype]), seconds=round(time.time() - t0, 1))
         a.output.parent.mkdir(parents=True, exist_ok=True)
         a.output.write_text(json.dumps(res, indent=1), encoding="utf-8"); print(json.dumps(res, indent=1))
@@ -175,6 +179,7 @@ def main() -> int:
         model = load_model(a.model_dir, a.device, a.dtype)
         a.output.mkdir(parents=True, exist_ok=False)
         vec, meta = {}, dict(model_dir=str(a.model_dir), L=a.L, device=a.device, dtype=a.dtype, env=env,
+                             weights_sha256=a.weights_sha256, embed_code_sha256=sha(Path(__file__)),
                              boundaries_sha256=sha(a.boundaries), companies={})
         t0 = time.time()
         for tk in COMPANIES:
@@ -187,7 +192,8 @@ def main() -> int:
                 raise SystemExit(f"NONFINITE {tk}")
             np.save(a.output / f"{tk}_chunks.npy", cv)
             vec[tk] = pool(cv)
-            meta["companies"][tk] = dict(status="OK", chunks=len(ch), last_len=len(ch[-1]))
+            meta["companies"][tk] = dict(status="OK", chunks=len(ch), last_len=len(ch[-1]), width=int(cv.shape[1]),
+                                         chunks_npy_sha256=sha(a.output / f"{tk}_chunks.npy"))
         np.save(a.output / "company_vectors.npy", np.stack([vec[t] for t in COMPANIES if t in vec]))
         meta.update(order=[t for t in COMPANIES if t in vec], seconds=round(time.time() - t0, 1),
                     company_vectors_sha256=sha(a.output / "company_vectors.npy"))
