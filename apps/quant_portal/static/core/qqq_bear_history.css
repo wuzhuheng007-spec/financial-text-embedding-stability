@@ -35,3 +35,4 @@
 .qb-bear.qb-partial{fill:#141c2a;stroke:#ff5f4a;stroke-width:2}.qb-staged{fill-opacity:.45;stroke:#e1eaf4;stroke-width:1;stroke-dasharray:2 2}.qb-stage-note{border-left:3px solid #f2c14e;padding-left:8px}
 .qb-metrics strong.qb-long{white-space:normal;overflow-wrap:anywhere;font-size:15px;line-height:1.35}
 .qb-gap{fill:#6f8199}
+@media(max-width:620px){.qb-metrics strong{white-space:normal;overflow-wrap:anywhere}}
