@@ -259,10 +259,13 @@ test('staged weeks: hollow points for partial weeks, classified x/y and authors 
   assert.match(c.metrics(), /较上周—/);
   at(97).listeners.click(); assert.match(c.metrics(), /较上周—/, 'the week after a missing week has no change');
   assert.ok(c.changeSvg().all(e => e.tagName === 'rect' && /qb-staged/.test(e.attrs.class || '')).length > 0);
+  assert.match(texts(c.chart).join(' '), /近 104 个自然周/, 'staged weeks: the weekly method, not the monthly sample, in the description');
+  assert.ok(c.chart.all(e => e.tagName === 'strong' && /qb-long/.test(e.className)).length > 0, 'long values wrap instead of overlapping');
   const table = c.chart.all(e => e.tagName === 'th').map(e => e.textContent);
   assert.ok(table.includes('已分类 / 待分类帖') && table.includes('分类失败'));
   c.buttons().find(b => b.textContent === '按月').listeners.click();
   assert.equal(c.chart.all(e => (e.className || '').includes('qb-stage-note'))[0].hidden, true, 'the staged note is only for weeks');
+  assert.ok(!/近 104 个自然周/.test(c.chart.all(e => e.className === 'qb-desc')[0].textContent), 'monthly view keeps the monthly description');
   const en = bearChart(d, {lang: 'en', all: false}); en.points()[97 - 78].listeners.click();
   assert.match(en.metrics(), /classified 30\/38 · eligible authors \d+ · failures 3/);
   assert.deepEqual(texts(en.chart).filter(x => han.test(x)), []);
