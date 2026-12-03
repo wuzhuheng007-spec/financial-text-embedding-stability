@@ -667,6 +667,29 @@ class PersonalFeedStore:
               (owner_id,pending_limit))
 
 
+# Latest row per (symbol, session): non-null source_at first, then julianday(source_at), parent hint, received_at, id.
+# Sorting every row of a key by julianday() cannot use an index and took over 10 s once the table held millions of
+# rows. source_at is written as UTC ISO text ending in Z (session_quotes._utc_millis), whose first 19 characters
+# (to the second) sort as time does; only the fraction may not ("...:05Z" sorts after "...:05.5Z"). So the latest row
+# shares its second with the textually largest source_at, and it is enough to apply the full ordering to the rows
+# from that second on (an index range). A key with no source_at at all falls back to every row of the key.
+_LATEST_ORDER = """ORDER BY (q2.source_at IS NOT NULL) DESC,julianday(q2.source_at) DESC,
+              q2.parent_source_at_hint DESC,q2.received_at DESC,q2.id DESC LIMIT 1"""
+_SAME_KEY = "q2.owner_id=? AND q2.symbol=keys.symbol AND q2.session=keys.session"
+LATEST_SESSION_QUOTES_SQL = f"""SELECT q.symbol,q.provider_code,q.session,q.price_text,q.currency,
+          q.source_at,q.received_at,q.provider_field_path,q.source_time_field_path,
+          q.trade_date,q.date_basis,
+          q.parent_date_hint,q.parent_source_at_hint,q.delay_status,q.source_channel
+          FROM (SELECT k.symbol,k.session,
+                  (SELECT q3.source_at FROM session_quotes q3 WHERE q3.owner_id=? AND q3.symbol=k.symbol
+                     AND q3.session=k.session AND q3.source_at IS NOT NULL ORDER BY q3.source_at DESC LIMIT 1) AS top_source
+                FROM (SELECT symbol,session FROM session_quotes WHERE owner_id=? GROUP BY symbol,session) k) keys
+          JOIN session_quotes q ON q.id=COALESCE(
+            (SELECT q2.id FROM session_quotes q2 WHERE {_SAME_KEY} AND q2.source_at>=substr(keys.top_source,1,19) {_LATEST_ORDER}),
+            (SELECT q2.id FROM session_quotes q2 WHERE {_SAME_KEY} {_LATEST_ORDER}))
+          ORDER BY q.symbol,q.session"""
+
+
 def read_personal_cache(path: Path, owner_id: int, *, news_limit: int = 40,
                         included_only: bool = False) -> dict:
     """Return owner-only values to an already authenticated loopback view."""
@@ -710,16 +733,7 @@ def read_personal_cache(path: Path, owner_id: int, *, news_limit: int = 40,
         event_prefs = db.execute("SELECT entities_json,categories_json,updated_at FROM event_preferences WHERE owner_id=?",
                                  (owner_id,)).fetchone() if "event_preferences" in tables else None
         news_total = db.execute("SELECT COUNT(*) FROM news_items WHERE owner_id=?",(owner_id,)).fetchone()[0]
-        session_quotes = db.execute("""SELECT q.symbol,q.provider_code,q.session,q.price_text,q.currency,
-          q.source_at,q.received_at,q.provider_field_path,q.source_time_field_path,
-          q.trade_date,q.date_basis,
-          q.parent_date_hint,q.parent_source_at_hint,q.delay_status,q.source_channel
-          FROM (SELECT symbol,session FROM session_quotes WHERE owner_id=? GROUP BY symbol,session) keys
-          JOIN session_quotes q ON q.id=(SELECT q2.id FROM session_quotes q2
-            WHERE q2.owner_id=? AND q2.symbol=keys.symbol AND q2.session=keys.session
-            ORDER BY (q2.source_at IS NOT NULL) DESC,julianday(q2.source_at) DESC,
-              q2.parent_source_at_hint DESC,q2.received_at DESC,q2.id DESC LIMIT 1)
-          ORDER BY q.symbol,q.session""", (owner_id,owner_id)).fetchall() if "session_quotes" in tables else []
+        session_quotes = db.execute(LATEST_SESSION_QUOTES_SQL, (owner_id,)*4).fetchall() if "session_quotes" in tables else []
         session_capabilities = db.execute("""SELECT symbol,session,state,checked_at,source_channel
           FROM session_capabilities WHERE owner_id=? ORDER BY symbol,session""",
           (owner_id,)).fetchall() if "session_capabilities" in tables else []
