@@ -1,0 +1,92 @@
+{
+ "schema": "news_sec_xret_pilot_v1",
+ "frozen_before_any_label_or_result": true,
+ "status": "PILOT_SETTINGS_PENDING_ADVISOR_CONFIRMATION",
+ "question": "Does adding the latest SEC filing (B), same-period news (C) or both (D) to a price-history baseline (A) lower out-of-sample error for a company's next-day market-adjusted return?",
+ "companies": [
+  {"ticker": "AAPL", "cik": "0000320193"},
+  {"ticker": "MSFT", "cik": "0000789019"},
+  {"ticker": "AMZN", "cik": "0001018724"},
+  {"ticker": "GOOGL", "cik": "0001652044"},
+  {"ticker": "META", "cik": "0001326801", "note": "ticker FB before 2022-06-09; same CIK and PERMNO"}
+ ],
+ "benchmark": {"ticker": "SPY", "role": "market proxy for beta and scoring", "status": "PILOT_PENDING_ADVISOR",
+               "later_sensitivity": ["QQQ as benchmark", "multi-factor adjustment"]},
+ "identity": {
+  "company_key": "cik (10 digits) + permno; news key = vendor ticker mapped through the dated alias table below",
+  "permno_rule": "PERMNO is the one whose CRSP Ticker equals the pilot ticker on the first trading day of 2025; it must then cover every trading day of the window without a gap, else the company is excluded with a reason",
+  "ticker_aliases": {"META": [["FB", "2012-05-18", "2022-06-08"], ["META", "2022-06-09", null]]}
+ },
+ "clock": {
+  "timezone": "America/New_York",
+  "calendar": "trading days = dates present for the benchmark in the CRSP daily file",
+  "cutoff": "15:30:00 America/New_York on trading day t (before the close)",
+  "news_window": "(cutoff of previous trading day, cutoff of t]; anything after the cutoff, including after-close news, goes to the next trading day's prediction",
+  "news_time_used": "available_at = max(provider published time, system first received time); published time and received time are both kept",
+  "sec_time_used": "EDGAR acceptanceDateTime literal clock read as America/New_York (the later of the two readings of the trailing Z; the time zone of that field is unresolved in project evidence M7)",
+  "sec_latest_rule": "latest original 10-K or 10-Q of the company with acceptance time <= cutoff",
+  "historical_flag": "a row is HISTORICAL_EXPLORATION when any input's system first-received time is later than the row's cutoff (true for every row before 2026-11-19, since SEC documents and prices were retrieved after the fact)"
+ },
+ "targets": {
+  "primary_frozen": {
+   "name": "XRET_OC_1D",
+   "definition": "open-to-close return of company on trading day t+1 minus beta_t * open-to-close return of SPY on t+1",
+   "status_on_current_inputs": "BLOCKED_NO_OPEN_PRICE: the local CRSP daily extract has no opening price field",
+   "needs": "daily open for the companies and SPY with the same split/dividend basis"
+  },
+  "pilot_run": {
+   "name": "XRET_CC_1D",
+   "definition": "CRSP total return (DlyRet) of company on t+1 minus beta_t * DlyRet of SPY on t+1 (close t to close t+1)",
+   "why": "only target computable on the local inputs; fixed here before any label was read",
+   "status": "PILOT_PENDING_ADVISOR"
+  },
+  "adjustment_basis": "CRSP DlyRet (total return incl. ordinary distributions, split-adjusted by CRSP). Missing or flagged returns are not filled; the row is dropped with a reason",
+  "future_spy_use": "SPY return on t+1 is used only to compute the label at maturity, never as a feature"
+ },
+ "beta": {
+  "window_trading_days": 252,
+  "min_observations": 126,
+  "last_return_used": "t-1 (day t is not complete at the 15:30 cutoff)",
+  "estimator": "OLS of company DlyRet on SPY DlyRet with intercept; beta only is used",
+  "status": "PILOT_PENDING_ADVISOR"
+ },
+ "groups": {
+  "A": ["price"],
+  "B": ["price", "sec"],
+  "C": ["price", "news"],
+  "D": ["price", "sec", "news"]
+ },
+ "features": {
+  "price": ["beta_t", "xret_lag1", "xret_mean5", "xret_mean21", "ret_vol21", "spy_ret_lag1"],
+  "sec": {"encoder": "MD&A text -> chunk embeddings (cell) -> equal mean -> L2 norm; reduced to k dims by PCA fitted on the training fold only",
+          "k": 4, "extra": ["sec_days_since_accept (log1p)", "sec_is_10k", "sec_change = 1 - cosine(latest, previous filing of the same company)", "sec_available"]},
+  "news": {"encoder": "article count in window (log1p) and mean title embedding reduced to k dims by PCA fitted on the training fold only",
+           "k": 4, "extra": ["news_source_ok (1 when the source covered the whole window)", "news_has_article"],
+           "missing_rule": "NO_NEWS (source up, zero articles) -> count 0, embedding 0, source_ok 1; SOURCE_MISSING (source not covering the window) -> count 0, embedding 0, source_ok 0"},
+  "fusion": "blocks encoded separately, each standardized on the training fold, then concatenated"
+ },
+ "representation_cells": {
+  "default": "MiniLM-L6-v2@128",
+  "available_now": ["MiniLM-L6-v2@128", "MiniLM-L6-v2@123"],
+  "pending": ["PIT-4B-201912@128", "PIT-4B-201912@123", "PIT-4B-202412@128", "PIT-4B-202412@123"],
+  "pending_reason": "the four PIT cells run after the S1 GPU job is FINAL (existing waiter); not started here"
+ },
+ "model": {
+  "method": "ridge regression with intercept, features standardized on the training fold",
+  "alpha_grid": [0.1, 1, 10, 100, 1000, 10000, 100000],
+  "tuning": "same grid for every group; alpha chosen on the last 20% of trading days of the training fold (purged), then refit on the whole training fold",
+  "same_rows": "every group is fitted and scored on exactly the same company-days (rows with all price features and a mature label)"
+ },
+ "evaluation": {
+  "scheme": "expanding window; test blocks are calendar quarters from 2022Q1 to the last quarter with labels",
+  "purge": "training rows whose label window ends on or after the first test day are removed (1 trading day for a 1-day target)",
+  "loss": "squared error of the market-adjusted return; MAE also reported",
+  "paired": ["D-A", "D-B", "D-C", "B-A", "C-A"],
+  "interval": "moving-block bootstrap over contiguous trading days (block 21, 2000 draws, seed 20261204); each draw keeps the whole cross-section of a day",
+  "cross_section_rank": {"min_companies_per_day": 20, "note": "below this the daily rank correlation is not reported"},
+  "per_company": "mean loss difference per company and leave-one-company-out",
+  "event_check": "recompute after removing the 5 trading days with the largest absolute D-A loss difference"
+ },
+ "sec": {"forms": ["10-K", "10-Q"], "accepted_from": "2019-01-01", "accepted_to": "2026-02-27", "min_interval_seconds": 0.25},
+ "prices": {"source": "CRSP daily (local private extract, M5 segments 2019-11 to 2026-02-27)", "window_end": "2026-02-27"}
+}
