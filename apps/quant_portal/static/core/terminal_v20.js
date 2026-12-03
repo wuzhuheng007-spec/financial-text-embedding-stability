@@ -216,7 +216,7 @@
   function getTimeline(sym, range, ctrl) {
     const key = `${sym}|ALL|${range}`;
     if (inflight.has(key)) return inflight.get(key);
-    const p = timedFetch(`${root.dataset.timelineUrl}?symbol=${encodeURIComponent(sym)}&session=ALL&range=${range}`, 20e3, ctrl)
+    const p = timedFetch(`${root.dataset.timelineUrl}?symbol=${encodeURIComponent(sym)}&session=ALL&range=${range}&lite=1`, 20e3, ctrl)
       .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
       .finally(() => inflight.delete(key));
     inflight.set(key, p);

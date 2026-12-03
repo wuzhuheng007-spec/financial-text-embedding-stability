@@ -309,7 +309,8 @@ def personal_timeline_json(request):
             symbol=request.GET.get("symbol", "").strip().upper(),
             session=request.GET.get("session", "ALL"),
             range_key=request.GET.get("range", "2h"),
-            end_at=request.GET.get("end") or None)
+            end_at=request.GET.get("end") or None,
+            lite=request.GET.get("lite") == "1")
     except ValueError:
         return JsonResponse({"error": "INVALID_TIMELINE_REQUEST"}, status=400)
     response = JsonResponse(data, json_dumps_params={"ensure_ascii": False})

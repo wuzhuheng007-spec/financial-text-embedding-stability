@@ -85,3 +85,58 @@ def test_a_large_history_is_read_quickly():
             assert fast < slow / 3, (fast, slow)
         finally:
             store.close()
+
+
+READ_LATEST_ORIGINAL = """SELECT symbol,provider_code,session,price_text,currency,
+      source_at,received_at,provider_field_path,source_time_field_path,trade_date,date_basis,
+      parent_date_hint,parent_source_at_hint,
+      delay_status,source_channel FROM session_quotes WHERE owner_id=? AND symbol=?
+      ORDER BY julianday(source_at) DESC,id DESC LIMIT 20"""
+
+
+def test_read_latest_picks_the_same_20_rows_as_the_full_sort():
+    import scripts.quant_personal_feed.quote_select_v16 as QS
+    seen = []
+    real = QS.choose_latest
+    with tempfile.TemporaryDirectory() as d:
+        store = PersonalFeedStore(Path(d) / "feed.sqlite3", 1)
+        try:
+            db = store.db
+            QS.choose_latest = lambda symbol, rows, legacy: seen.append(rows) or real(symbol, rows, legacy)
+            for seed in range(60):
+                db.execute("DELETE FROM session_quotes")
+                rng = random.Random(1000 + seed)
+                _fill(db, rng, 1)
+                if seed % 3 == 0:                                   # a symbol with few rows: the fallback
+                    db.execute("DELETE FROM session_quotes WHERE symbol='MU' AND id NOT IN (SELECT id FROM session_quotes WHERE symbol='MU' LIMIT 7)")
+                for sym in ("NVDA", "QQQ", "MU"):
+                    db.row_factory = sqlite3.Row
+                    want = [dict(r) for r in db.execute(READ_LATEST_ORIGINAL, (1, sym))]
+                    seen.clear(); QS.read_latest(db, 1, sym)
+                    assert seen[0] == want, (seed, sym)
+        finally:
+            QS.choose_latest = real
+            store.close()
+
+
+def test_lite_timeline_has_the_same_points_and_news_without_coverage():
+    from scripts.quant_personal_feed.timeline import read_timeline
+    with tempfile.TemporaryDirectory() as d:
+        path = Path(d) / "feed.sqlite3"
+        store = PersonalFeedStore(path, 1)
+        try:
+            now = datetime.now(timezone.utc).replace(microsecond=0)
+            for i in range(300):
+                t = _iso(now - timedelta(seconds=20 * i, milliseconds=(i * 37) % 1000))
+                store.db.execute("""INSERT INTO session_quotes(owner_id,symbol,provider_code,session,price_text,source_at,received_at,
+                  provider_field_path,date_basis,delay_status,source_channel,raw_sha256) VALUES(1,'QQQ','US.QQQ',?,?,?,?,'p','SOURCE','REALTIME','WS_QUOTE','x')""",
+                  ("REGULAR" if i % 2 else "OVERNIGHT", str(600 + i % 7), t, t))
+            store.db.commit()
+        finally:
+            store.close()
+        full = read_timeline(path, 1, symbol="QQQ", range_key="2h", now=now)
+        lite = read_timeline(path, 1, symbol="QQQ", range_key="2h", now=now, lite=True)
+        assert full["coverage"] and full["latest_quote"] and full["points"]
+        assert lite["coverage"] == [] and "latest_quote" not in lite
+        for k in ("points", "point_metrics", "news", "news_metrics", "connection_transitions", "scan_truncated"):
+            assert lite[k] == full[k], k

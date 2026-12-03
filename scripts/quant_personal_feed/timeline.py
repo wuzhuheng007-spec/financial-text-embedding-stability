@@ -201,7 +201,9 @@ def _related_news(db: sqlite3.Connection, owner_id: int, symbol: str,
 
 def read_timeline(path: Path, owner_id: int, *, symbol: str, session: str = "ALL",
                   range_key: str = "2h", end_at: str | None = None,
-                  now: datetime | None = None) -> dict:
+                  now: datetime | None = None, lite: bool = False) -> dict:
+    """lite: points, metrics and news only; leaves out the whole-history coverage and the latest quote, which the
+    overview sparklines do not read and which cost seconds on a large cache."""
     config = load_config()
     if not SYMBOL_RE.fullmatch(symbol) or symbol not in {"TQQQ", "QQQ", "SOXX", "SPY", "NVDA", "MU"}:
         raise ValueError("Unverified chart symbol")
@@ -230,8 +232,9 @@ def read_timeline(path: Path, owner_id: int, *, symbol: str, session: str = "ALL
             return response
         response["cache_state"] = "READY"
         from .quote_select_v16 import read_latest
-        response["latest_quote"] = read_latest(db, owner_id, symbol)
-        response["coverage"] = [dict(row) for row in db.execute("""
+        if not lite:
+            response["latest_quote"] = read_latest(db, owner_id, symbol)
+        response["coverage"] = [] if lite else [dict(row) for row in db.execute("""
           SELECT q.session,COUNT(*) AS saved_rows,
             SUM(q.source_at IS NOT NULL) AS source_time_known_rows,
             MIN(q.source_at) AS first_source_at,MAX(q.source_at) AS last_source_at,
