@@ -215,7 +215,7 @@ test('weekly view: on by default once the final build has weeks, 26-week window,
     const off = c.points().findIndex((p, k) => w.weeks[78 + k].hours === 0);
     c.points()[off].listeners.click();
     assert.match(c.metrics(), lang === 'zh' ? /未采集（本期无搜索小时）/ : /not collected \(no search hour\)/);
-    assert.ok(c.texts(c.svgOf()).includes('○'));
+    assert.ok(c.texts(c.svgOf()).includes('–') && !c.texts(c.svgOf()).includes('○'), 'a missing week is a dash, never a circle like a data point');
     c.buttons().find(b => b.textContent === (lang === 'zh' ? '按月' : 'Monthly')).listeners.click();
     assert.equal(c.points().length, 12);
     if (lang === 'en') assert.deepEqual(texts(c.chart).filter(s => han.test(s)), []);
@@ -247,13 +247,13 @@ test('staged weeks: hollow points for partial weeks, classified x/y and authors 
   assert.ok(dots.some(e => e.attrs.class === 'qb-bear qb-partial') && dots.some(e => e.attrs.class === 'qb-bear'), 'hollow and solid points');
   assert.match(texts(c.chart).join(' '), /阶段版周线（非正式）/); assert.match(texts(c.chart).join(' '), /7\/9 块/);
   at(97).listeners.click();
-  assert.match(c.metrics(), /已分类 30\/38 · 有效作者 \d+ · 分类失败 3/); assert.match(c.metrics(), /（阶段值）/);
+  assert.match(c.metrics(), /已分类 30\/38 · 有效作者 \d+ · 分类失败 3/); assert.match(c.metrics(), /阶段值/);
   at(100).listeners.click();
   assert.match(c.metrics(), /看空占比 · 2026-11-020\.0%/, 'eligible authors and no bearish vote is 0 %');
   assert.match(c.metrics(), /已分类 38\/38/);
-  assert.match(c.metrics(), /较上周-[\d.]+ 个百分点收盘价/); assert.ok(!/（阶段值）/.test(c.metrics()), 'solid after solid: a plain change');
+  assert.match(c.metrics(), /较上周-[\d.]+ 个百分点收盘价/); assert.ok(!/阶段值/.test(c.metrics()), 'solid after solid: a plain change');
   at(94).listeners.click();                                 // hollow after hollow: the change is a staged value
-  assert.match(c.metrics(), /较上周[+-]?[\d.]+ 个百分点（阶段值）/);
+  assert.match(c.metrics(), /较上周[+-]?[\d.]+ 个百分点阶段值/);
   at(96).listeners.click();
   assert.match(c.metrics(), /计划页不完整（1 \/ 6 个搜索小时未完整返回）/);
   assert.match(c.metrics(), /较上周—/);

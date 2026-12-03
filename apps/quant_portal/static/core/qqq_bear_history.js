@@ -163,8 +163,8 @@
     brush.append(brushHead, brushPlot, el('p', 'qb-hint', t('拖动框体前后移动时间窗口，拖动两侧边缘改变长度；也可用 ‹ › 或方向键。',
       'Drag the frame to move the window, drag its edges to resize it; or use ‹ › or the arrow keys.')));
 
-    const legend = el('p', 'qb-legend', t('红线和实心点：看空占比 · 柱：看空占比较上一期的变化（向上为更看空），单位个百分点 · 价格：QQQ 未复权展示收盘价（moomoo 日线），默认显示相对窗口第一期的涨跌幅',
-      'Red line and dots: bearish share · bars: change in bearish share from the period before (up = more bearish), in percentage points · price: QQQ unadjusted display close (moomoo daily bars), shown by default as the move since the first period in the window'));
+    const legend = el('p', 'qb-legend', t('红线和实心点：看空占比（阶段版的空心点 = 部分分类）· 横线 –：未抽样 · ×：其他缺失原因 · 柱：看空占比较上一期的变化（向上为更看空），单位个百分点 · 价格：QQQ 未复权展示收盘价（moomoo 日线），默认显示相对窗口第一期的涨跌幅',
+      'Red line and dots: bearish share (hollow in the staged version = partly classified) · dash –: not sampled · ×: other missing reasons · bars: change in bearish share from the period before (up = more bearish), in percentage points · price: QQQ unadjusted display close (moomoo daily bars), shown by default as the move since the first period in the window'));
     const explain = el('details', 'qb-method');
     const tableWrap = el('div', 'qb-scroll qb-table-wrap');
     explain.append(el('summary', '', t('样本、计算方法与逐期数字', 'Sample, method and figures by period')),
@@ -355,8 +355,8 @@
       for (const k in priceButtons) priceButtons[k].setAttribute('aria-pressed', String(k === priceMode));
       metrics.replaceChildren();
       const add = (name, value, cls = '') => { const d = el('div'), v = el('strong', cls + (value.length > 12 ? ' qb-long' : ''), value); d.append(el('small', '', name), v); metrics.append(d); return v; };
-      add(t('看空占比', 'Bearish share') + ' · ' + nameOf(selected),
-        has ? pct(share(r, 'bear')) + (partial(r) ? t('（阶段值）', ' (staged)') : '') : missingText(r), 'qb-hot');
+      const note = (v, on) => { if (on) v.append(el('small', 'qb-thin-note', t('阶段值', 'staged'))); };   // a small tag, so the number stays on one line
+      note(add(t('看空占比', 'Bearish share') + ' · ' + nameOf(selected), has ? pct(share(r, 'bear')) : missingText(r), 'qb-hot'), has && partial(r));
       const ratio = add(t('看空人数 / 有效作者数', 'Bearish / eligible authors'), `${r.bear} / ${n}`);
       if (n > 0 && n < 5) ratio.append(el('small', 'qb-thin-note', t('样本极小', 'tiny sample')));   // 1 / 1 is 100 %, but from one author
       if (gran === 'week' && r.posts_to_classify != null && r.planned_hours)
@@ -365,7 +365,7 @@
       if (gran === 'week' && r.planned_hours != null)
         add(t('本周抽样', 'Sampled this week'), r.planned_hours ? t(`${r.planned_days} 天 · ${r.planned_hours} 小时`, `${r.planned_days} d · ${r.planned_hours} h`) : t('未抽样', 'not sampled'));
       add(t('上期占比', 'Previous period') + (prev ? ' · ' + nameOf(selected - 1) : ''), prev ? pct(share(prev, 'bear')) : '—');
-      add(g.prev, pp(change(rows, selected)) + (change(rows, selected) != null && staged(rows, selected) ? t('（阶段值）', ' (staged)') : ''), 'qb-hot');
+      note(add(g.prev, pp(change(rows, selected)), 'qb-hot'), change(rows, selected) != null && staged(rows, selected));
       add(t('收盘价', 'Close') + ' · ' + (r.priceDate || '—'), r.close == null ? '—' : '$' + r.close.toFixed(2));
       add(t('收盘涨跌（较上期）', 'Close move (vs previous)'), signed(move(rows, selected)));
       if (r.bear_likes != null) {
@@ -390,7 +390,9 @@
       if (longBox.checked) trace(s, longs, ys, 'qb-long', 2.4);
       if (likeBox.checked) trace(s, liked, ys, 'qb-liked', 2.4);
       trace(s, bears, ys, 'qb-bear', 3.8, i => partial(rows[i]));
-      idx.forEach(i => { if (bears[i] == null) s.label(xOf(i), ys(0) - 6, rows[i].reason === 'NOT_SAMPLED' || (!rows[i].reason && rows[i].hours === 0) ? '○' : '×', 'middle', 'qb-axis qb-none'); });
+      // missing weeks: a grey dash where nothing was sampled, a red cross for any other reason (never a circle: circles are data)
+      idx.forEach(i => { if (bears[i] != null) return; const gap = rows[i].reason === 'NOT_SAMPLED' || (!rows[i].reason && rows[i].hours === 0);
+        s.label(xOf(i), ys(0) + 14, gap ? '–' : '×', 'middle', 'qb-axis ' + (gap ? 'qb-gap' : 'qb-none')); });
       dateTicks(s, 184);
       hits(s, 14, 156, true);
 
