@@ -31,6 +31,7 @@
   // likes of bullish and bearish posts (each post's likes capped at the build's 99th percentile)
   const longShare = r => { if (r.long_bear == null) return null; const n = r.long_bull + r.long_bear + r.long_neutral; return n > 0 ? 100 * r.long_bear / n : null; };
   const likeShare = r => { if (r.bear_likes == null) return null; const n = r.bull_likes + r.bear_likes; return n > 0 ? 100 * r.bear_likes / n : null; };
+  const filled = r => r.fill_hours > 0;           // a week topped up by the week-fill collection (qqq-x-week-fill-v1)
   const staged = (rows, i) => i > 0 && (partial(rows[i]) || partial(rows[i - 1]));   // a change that involves a staged value
   function change(rows, i) {                     // against the period right before, never the last period that has a value
     if (i <= 0) return null;
@@ -122,8 +123,8 @@
     likeLabel.append(likeBox, document.createTextNode(t(' 叠加点赞加权看空占比', ' Overlay like-weighted bearish share')));
     tools.append(granBox, spanLabel, pickLabel, compare, ...(finalExtras ? [longLabel, likeLabel] : []));
     const stageNote = el('p', 'qb-note qb-stage-note', stage
-      ? t(`阶段版周线（非正式）：S1 分类仍在进行，快照 ${stage.snapshotAt.replace('T', ' ').replace('Z', ' UTC')}，已导入 ${stage.chunksImported}/${stage.chunksTotal} 块。实心点 = 本周计划页和分类都已完整；空心点 = 计划页完整、部分帖子已分类，未分类的帖子不计入任何方向；分类失败单独计数，不算中性。涉及空心点的“较上周”是阶段值。正式周表通过校验后自动替换本版。`,
-          `Staged weekly line (not final): S1 classification is still running; snapshot ${stage.snapshotAt.replace('T', ' ').replace('Z', ' UTC')}, ${stage.chunksImported}/${stage.chunksTotal} chunks imported. Solid dot = the week's plan pages and classification are complete; hollow dot = plan pages complete and some posts classified; unclassified posts count for no direction; classification failures are counted apart, never as neutral. A week-over-week change involving a hollow dot is a staged value. The final weekly table replaces this once it passes validation.`)
+      ? t(`阶段版周线（非正式）：S1 分类仍在进行，快照 ${stage.snapshotAt.replace('T', ' ').replace('Z', ' UTC')}，已导入 ${stage.chunksImported}/${stage.chunksTotal} 块。实心点 = 本周计划页和分类都已完整；空心点 = 计划页完整、部分帖子已分类，未分类的帖子不计入任何方向；分类失败单独计数，不算中性。涉及空心点的“较上周”是阶段值。` + (stage.fill ? '标“补抽”的周来自另行补采（每个原先未抽样的周补 1 天 6 个小时，同一查询），只用于网页周线，不进入十年实验。' : '') + `正式周表通过校验后自动替换本版。`,
+          `Staged weekly line (not final): S1 classification is still running; snapshot ${stage.snapshotAt.replace('T', ' ').replace('Z', ' UTC')}, ${stage.chunksImported}/${stage.chunksTotal} chunks imported. Solid dot = the week's plan pages and classification are complete; hollow dot = plan pages complete and some posts classified; unclassified posts count for no direction; classification failures are counted apart, never as neutral. A week-over-week change involving a hollow dot is a staged value. ` + (stage.fill ? 'Weeks marked "fill" come from a separate top-up collection (1 day, 6 hours of the same query for each week S1 did not sample); they are used only for this page, never in the ten-year experiment. ' : '') + `The final weekly table replaces this once it passes validation.`)
       : '');
     stageNote.hidden = true;
     const weekNote = el('p', 'qb-note', weekly
@@ -215,7 +216,7 @@
         [nameOf(i), r.hours, r.bear, r.bull, r.neutral, r.unknown, eligible(r), share(r, 'bear') == null ? '— ' + missingText(r) : pct(share(r, 'bear')),
          pp(d) + (d != null && staged(rows, i) ? t('（阶段值）', ' (staged)') : ''), r.priceDate || '—',
          r.close == null ? '—' : r.close.toFixed(2), signed(move(rows, i)),
-         ...(stage && gran === 'week' ? [r.status === 'FULL' ? t('完整', 'complete') : r.status === 'PARTIAL' ? t('部分分类', 'partly classified') : t('缺失', 'missing'),
+         ...(stage && gran === 'week' ? [(r.status === 'FULL' ? t('完整', 'complete') : r.status === 'PARTIAL' ? t('部分分类', 'partly classified') : t('缺失', 'missing')) + (filled(r) ? t('（补抽）', ' (fill)') : ''),
            `${r.posts_classified} / ${r.posts_to_classify}`, r.classification_failed] : [])].forEach(v => { row.insertCell().textContent = String(v); });
       });
       tableWrap.replaceChildren(table);
@@ -355,7 +356,7 @@
       for (const k in priceButtons) priceButtons[k].setAttribute('aria-pressed', String(k === priceMode));
       metrics.replaceChildren();
       const add = (name, value, cls = '') => { const d = el('div'), v = el('strong', cls + (value.length > 12 ? ' qb-long' : ''), value); d.append(el('small', '', name), v); metrics.append(d); return v; };
-      const note = (v, on) => { if (on) v.append(el('small', 'qb-thin-note', t('阶段值', 'staged'))); };   // a small tag, so the number stays on one line
+      const note = (v, on, text = t('阶段值', 'staged')) => { if (on) v.append(el('small', 'qb-thin-note', text)); };   // a small tag, so the number stays on one line
       note(add(t('看空占比', 'Bearish share') + ' · ' + nameOf(selected), has ? pct(share(r, 'bear')) : missingText(r), 'qb-hot'), has && partial(r));
       const ratio = add(t('看空人数 / 有效作者数', 'Bearish / eligible authors'), `${r.bear} / ${n}`);
       if (n > 0 && n < 5) ratio.append(el('small', 'qb-thin-note', t('样本极小', 'tiny sample')));   // 1 / 1 is 100 %, but from one author
@@ -363,7 +364,8 @@
         add(t('分类进度', 'Classification'), t(`已分类 ${r.posts_classified}/${r.posts_to_classify} · 有效作者 ${n}` + (r.classification_failed ? ` · 分类失败 ${r.classification_failed}` : ''),
           `classified ${r.posts_classified}/${r.posts_to_classify} · eligible authors ${n}` + (r.classification_failed ? ` · failures ${r.classification_failed}` : '')));
       if (gran === 'week' && r.planned_hours != null)
-        add(t('本周抽样', 'Sampled this week'), r.planned_hours ? t(`${r.planned_days} 天 · ${r.planned_hours} 小时`, `${r.planned_days} d · ${r.planned_hours} h`) : t('未抽样', 'not sampled'));
+        note(add(t('本周抽样', 'Sampled this week'), r.planned_hours ? t(`${r.planned_days} 天 · ${r.planned_hours} 小时`, `${r.planned_days} d · ${r.planned_hours} h`) : t('未抽样', 'not sampled')),
+          filled(r), t('补抽', 'fill'));
       add(t('上期占比', 'Previous period') + (prev ? ' · ' + nameOf(selected - 1) : ''), prev ? pct(share(prev, 'bear')) : '—');
       note(add(g.prev, pp(change(rows, selected)), 'qb-hot'), change(rows, selected) != null && staged(rows, selected));
       add(t('收盘价', 'Close') + ' · ' + (r.priceDate || '—'), r.close == null ? '—' : '$' + r.close.toFixed(2));
@@ -465,5 +467,5 @@
     render();
     return box;
   }
-  window.qqqBearHistory = {mount, share, change, move, ticks, longShare, likeShare, partial, staged};
+  window.qqqBearHistory = {mount, share, change, move, ticks, longShare, likeShare, partial, staged, filled};
 })();

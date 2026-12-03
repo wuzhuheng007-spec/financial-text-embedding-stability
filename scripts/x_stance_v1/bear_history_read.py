@@ -126,17 +126,20 @@ def read_stage(path):
         if not (type(meta["chunksImported"]) is int and type(meta["chunksTotal"]) is int and 0 < meta["chunksImported"] < meta["chunksTotal"]):
             return None
         info = dict(version=str(meta["version"])[:64], snapshotAt=str(meta["snapshotAt"])[:20], chunksImported=meta["chunksImported"],
-                    chunksTotal=meta["chunksTotal"], labelsSha256=str(meta["labelsSha256"])[:64])
+                    chunksTotal=meta["chunksTotal"], labelsSha256=str(meta["labelsSha256"])[:64],
+                    fill=isinstance(meta.get("fill"), dict) and meta["fill"].get("protocol") == "qqq-x-week-fill-v1")
         if [r["week"] for r in blob["weeks"]] != weeks(end.isoformat()):
             return None
         rows = []
         for r in blob["weeks"]:
             c = {k: r[k] for k in STAGE_INTS}
+            c.update({k: r.get(k, 0) for k in ("fill_days", "fill_hours")})   # weeks topped up by the week-fill collection
             if not all(type(v) is int and v >= 0 for v in c.values()):
                 return None
             eligible = c["bull"] + c["bear"] + c["neutral"]
             if eligible + c["unknown"] > c["authors"] or c["posts_classified"] > c["posts_to_classify"] or c["posts_to_classify"] > c["posts"] \
-                    or c["hours"] + c["incomplete_hours"] != c["planned_hours"] or c["classification_failed"] > c["posts_classified"]:
+                    or c["hours"] + c["incomplete_hours"] != c["planned_hours"] or c["classification_failed"] > c["posts_classified"] \
+                    or c["fill_hours"] > c["planned_hours"] or c["fill_days"] > c["planned_days"]:
                 return None
             status, reason = r["status"], r["reason"]
             if (status is None) == (reason is None) or status not in (None, "FULL", "PARTIAL") or reason not in (None,) + STAGE_REASONS:
@@ -147,6 +150,8 @@ def read_stage(path):
             if not (day is None and value is None) and not (
                     _price(value) and first <= date.fromisoformat(day) <= min(end, first + timedelta(days=6))):
                 return None
+            if c["fill_hours"] and not info["fill"]:
+                return None                                    # a filled week needs the fill collection named in the meta
             rows.append(dict(week=r["week"], **c, status=status, reason=reason, priceDate=day, close=value))
         return dict(asOf=end.isoformat(), method=blob["method"], stage=info, weeks=rows)
     except (AttributeError, ValueError, OSError, KeyError, TypeError, OverflowError):

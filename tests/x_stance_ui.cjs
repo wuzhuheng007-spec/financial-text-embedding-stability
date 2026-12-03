@@ -274,6 +274,23 @@ test('staged weeks: hollow points for partial weeks, classified x/y and authors 
   assert.equal(c.api.share(W[96], 'bear'), null, 'a week with a reason has no share even with eligible authors');
 });
 
+test('staged weeks topped up by the week fill: a small fill tag, the table says so, and the note names the fill (zh / en)', () => {
+  const d = staged(); d.weeksStage.fill = true;
+  Object.assign(d.weeks[98], {hours: 6, planned_days: 1, planned_hours: 6, fill_days: 1, fill_hours: 6, posts: 20, posts_to_classify: 19,
+    posts_classified: 0, status: null, reason: 'CLASSIFICATION_PENDING', bull: 0, bear: 0, neutral: 0, unknown: 0, authors: 0});
+  const c = bearChart(d, {all: false});
+  c.points()[98 - 78].listeners.click();
+  assert.match(c.metrics(), /分类尚未完成/); assert.match(c.metrics(), /1 天 · 6 小时补抽/);
+  assert.match(texts(c.chart).join(' '), /标“补抽”的周来自另行补采/);
+  assert.ok(c.chart.all(e => e.tagName === 'td').some(e => /（补抽）/.test(e.textContent)), 'the table marks the filled week');
+  c.points()[97 - 78].listeners.click(); assert.ok(!/补抽/.test(c.metrics()), 'an S1 week carries no fill tag');
+  assert.equal(c.api.filled(d.weeks[98]), true); assert.equal(c.api.filled(d.weeks[97]), false);
+  const en = bearChart(d, {lang: 'en', all: false}); en.points()[98 - 78].listeners.click();
+  assert.match(en.metrics(), /fill/); assert.deepEqual(texts(en.chart).filter(x => han.test(x)), []);
+  const plain = bearChart(staged(), {all: false});
+  assert.ok(!/补抽/.test(texts(plain.chart).join(' ')), 'no fill collection: no fill sentence');
+});
+
 function mount(payload) {
   const root = new El('section'); root.dataset.url = '/x-stance.json';
   const state = new El('span');

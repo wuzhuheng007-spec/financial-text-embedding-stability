@@ -315,30 +315,52 @@ def stage(args):
     if receipt.get("status") != "PARTIAL_NOT_FINAL" or receipt.get("labels_sha256") != file_hash:
         raise ValueError("progress labels do not match their progress receipt")
     labels = {}
-    with args.labels.open(encoding="utf-8") as f:
-        for line in f:
-            r = json.loads(line)
-            if r["post_id"] in labels or r["inference_identity"] != args.identity:
-                raise ValueError("duplicate label or unexpected inference identity")
-            labels[r["post_id"]] = r
+    for path in filter(None, (args.labels, getattr(args, "fill_labels", None))):
+        with path.open(encoding="utf-8") as f:
+            for line in f:
+                r = json.loads(line)
+                if r["post_id"] in labels or r["inference_identity"] != args.identity:
+                    raise ValueError("duplicate label or unexpected inference identity")
+                labels[r["post_id"]] = r
     data = json.loads(args.plan.read_bytes())
     with sqlite3.connect((args.snapshot / "probe_ledger.sqlite3").resolve().as_uri() + "?mode=ro", uri=True) as db:
         states = dict(db.execute("SELECT unit_id,status FROM probe_units"))
+    fill, fstates = [], {}
+    if getattr(args, "fill_plan", None):              # the week-fill collection (qqq-x-week-fill-v1): its own plan and ledger
+        fill = json.loads(args.fill_plan.read_bytes())
+        with sqlite3.connect((args.fill_snapshot / "probe_ledger.sqlite3").resolve().as_uri() + "?mode=ro", uri=True) as db:
+            fstates = dict(db.execute("SELECT unit_id,status FROM probe_units"))
+    parts = defaultdict(list)                          # a truncated S1 hour refilled as quarter-hour parts
+    for unit in fill:
+        if unit.get("refills"):
+            parts[unit["refills"]].append(unit)
+    refilled = {u for u, ps_ in parts.items() if all(fstates.get(x["unit_id"]) == "COMPLETE" for x in ps_)}
     keys = weeks(args.as_of)
-    plan = {w: dict(days=set(), hours=set(), done=set(), other=set()) for w in keys}
+    plan = {w: dict(days=set(), hours=set(), done=set(), other=set(), fill_days=set(), fill_hours=set()) for w in keys}
     entries = []                                       # (week, author, post, vote, text, day); vote "pending" = no label yet
-    for unit in data:
+    sources = ([(u, states.get(u["unit_id"]), args.snapshot, False) for u in data] +
+               [(u, fstates.get(u["unit_id"]), args.fill_snapshot, True) for u in fill])
+    for unit, state, snap, is_fill in sources:
         if unit["month"] not in months(args.as_of) or unit["day"] > args.as_of or unit["query_id"] != "Q_BARE":
             continue
         w = week_of(unit["day"])
         if w not in plan:
             continue
-        plan[w]["days"].add(unit["day"]); plan[w]["hours"].add(unit["slice_id"])
-        if states.get(unit["unit_id"]) != "COMPLETE":
-            plan[w]["other"].add(unit["slice_id"])
-            continue
-        plan[w]["done"].add(unit["slice_id"])
-        for pid, post in ps.unit_sets(ps.read_pages(args.snapshot, unit["unit_id"]), unit["since_time"], unit["until_time"])["MAIN"].items():
+        if unit.get("refills"):                        # parts add no hour of their own; read only when all are complete
+            if unit["refills"] not in refilled:
+                continue
+        else:
+            plan[w]["days"].add(unit["day"]); plan[w]["hours"].add(unit["slice_id"])
+            if is_fill:
+                plan[w]["fill_days"].add(unit["day"]); plan[w]["fill_hours"].add(unit["slice_id"])
+            if unit["unit_id"] in refilled:            # the truncated hour is replaced by its complete parts
+                plan[w]["done"].add(unit["slice_id"])
+                continue
+            if state != "COMPLETE":
+                plan[w]["other"].add(unit["slice_id"])
+                continue
+            plan[w]["done"].add(unit["slice_id"])
+        for pid, post in ps.unit_sets(ps.read_pages(snap, unit["unit_id"]), unit["since_time"], unit["until_time"])["MAIN"].items():
             author = ps.author_id(post)
             if not author:
                 continue
@@ -378,6 +400,7 @@ def stage(args):
     for w in keys:
         p, s, c = plan[w], stats[w], counts[w]
         row = dict(week=w, planned_days=len(p["days"]), planned_hours=len(p["hours"]), hours=len(p["done"]),
+                   fill_days=len(p["fill_days"]), fill_hours=len(p["fill_hours"]),
                    incomplete_hours=len(p["other"]), posts=s["posts"], posts_to_classify=s["posts_to_classify"],
                    posts_classified=s["posts_classified"], classification_failed=s["classification_failed"],
                    filtered_posts=s["filtered_posts"], authors=len(votes[w]),
@@ -400,12 +423,21 @@ def write_stage(args):
                 snapshotAt=taken and f"{taken[:4]}-{taken[4:6]}-{taken[6:8]}T{taken[9:11]}:{taken[11:13]}:{taken[13:15]}Z",
                 chunksImported=receipt["chunks_imported"], chunksTotal=receipt["chunks_total"], labelsSha256=file_hash,
                 identity=args.identity, filter=filter_version)
+    if getattr(args, "fill_plan", None):
+        fl = getattr(args, "fill_labels", None)
+        meta["fill"] = dict(protocol="qqq-x-week-fill-v1", planSha256=_sha(args.fill_plan),
+                            ledgerSha256=_sha(args.fill_snapshot / "probe_ledger.sqlite3"), labelsSha256=fl and _sha(fl))
     import tempfile
     with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=args.output.parent, delete=False) as f:
         json.dump(dict(asOf=args.as_of, method=STAGE_METHOD, stage=meta, weeks=rows), f, indent=1)
         tmp = f.name
     os.replace(tmp, args.output)
     print(json.dumps(dict(weeks=len(rows), **Counter(r["status"] or r["reason"] for r in rows)), indent=1))
+
+
+def _sha(path):
+    with path.open("rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
 
 
 def read_quotes(args):
@@ -472,6 +504,8 @@ if __name__ == "__main__":
     for name in ("research","plan","snapshot","output","labels","daily","tail"):
         parser.add_argument("--"+name, type=Path, required=name in ("research","plan","snapshot","output"))
     parser.add_argument("--identity", help="Expected full inference identity for final merged S1 labels")
+    for name in ("fill-plan", "fill-snapshot", "fill-labels"):
+        parser.add_argument("--"+name, type=Path, help="stage only: the week-fill collection's plan, snapshot and labels")
     args = parser.parse_args()
     if args.command == "coverage":
         coverage(args); sys.exit(0)
@@ -479,6 +513,8 @@ if __name__ == "__main__":
         parser.error("build and final require labels, daily prices and the price tail")
     if args.command in ("final", "stage") and (not args.identity or len(args.identity) != 64):
         parser.error("final and stage require a full pinned inference identity")
+    if bool(args.fill_plan) != bool(args.fill_snapshot) or (args.fill_labels and not args.fill_plan):
+        parser.error("--fill-plan and --fill-snapshot go together; --fill-labels needs both")
     if args.command == "stage":
         write_stage(args); sys.exit(0)
     build(args)

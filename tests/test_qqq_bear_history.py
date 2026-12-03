@@ -236,3 +236,82 @@ def test_stage_status_follows_the_page_rules():
     assert stage_status(dict(base, hours=5, incomplete_hours=1)) == (None, "PLAN_INCOMPLETE")
     assert stage_status(dict(base, posts_classified=0, bull=0)) == (None, "CLASSIFICATION_PENDING")
     assert stage_status(dict(base, bull=0)) == (None, "NO_ELIGIBLE_AUTHOR")
+
+
+def test_filled_week_reads_and_needs_the_fill_meta(tmp_path):
+    from scripts.x_stance_v1.bear_history_read import read_stage
+    payload = _stage()
+    payload["stage"]["fill"] = dict(protocol="qqq-x-week-fill-v1", planSha256="2" * 64, ledgerSha256="3" * 64, labelsSha256=None)
+    payload["weeks"][2].update(hours=6, planned_days=1, planned_hours=6, fill_days=1, fill_hours=6, posts=20, posts_to_classify=19,
+                               reason="CLASSIFICATION_PENDING")
+    d = read_stage(_write_stage(tmp_path, payload))
+    assert d["stage"]["fill"] is True and d["weeks"][2]["fill_hours"] == 6 and d["weeks"][3]["fill_hours"] == 0
+    payload["weeks"][2]["fill_hours"] = 7                                                 # more fill hours than planned hours
+    assert read_stage(_write_stage(tmp_path, payload)) is None
+    payload["weeks"][2]["fill_hours"] = 6
+    del payload["stage"]["fill"]                                                          # a filled week with no fill collection named
+    assert read_stage(_write_stage(tmp_path, payload)) is None
+
+
+def _fake_research(tmp_path, monkeypatch):
+    """A made-up research package: pages are {unit_id: [(post_id, author, text)]}; no real post."""
+    import sys
+    import types
+    pages = {}
+    ps = types.ModuleType("scripts.qqq_x_10y.probe_summary")
+    ps.read_pages = lambda snap, uid: pages.get(uid, [])
+    ps.unit_sets = lambda rows, a, b: {"MAIN": {pid: dict(author=au, text=tx) for pid, au, tx in rows}}
+    ps.author_id = lambda post: post["author"]
+    pkg = types.ModuleType("scripts.qqq_x_10y"); pkg.probe_summary = ps
+    monkeypatch.setitem(sys.modules, "scripts.qqq_x_10y", pkg)
+    monkeypatch.setitem(sys.modules, "scripts.qqq_x_10y.probe_summary", ps)
+    from scripts.x_stance_v1 import provider
+    monkeypatch.setattr(provider, "normalize_twitterapi_io", lambda post, **_: dict(author_text=post["text"], text_hash="h-" + post["text"]))
+    return pages
+
+
+def _ledger(path, states):
+    import sqlite3
+    path.mkdir(parents=True, exist_ok=True)
+    with sqlite3.connect(path / "probe_ledger.sqlite3") as db:
+        db.execute("CREATE TABLE probe_units (unit_id TEXT, status TEXT)")
+        db.executemany("INSERT INTO probe_units VALUES (?,?)", states.items())
+
+
+def test_stage_builder_adds_fill_weeks_and_refilled_hours(tmp_path, monkeypatch):
+    import argparse
+    import hashlib
+    from scripts.x_stance_v1.bear_history import stage
+    pages = _fake_research(tmp_path, monkeypatch)
+    u = lambda uid, day, hh, **k: dict(unit_id=uid, slice_id=f"{day}:{hh}", month=day[:7], day=day, query_id="Q_BARE", since_time=0, until_time=1, **k)
+    s1 = [u("s1:2026-11-18:10:Q_BARE", "2026-11-18", 10), u("s1:2026-11-18:15:Q_BARE", "2026-11-18", 15),
+          u("s1:2026-11-04:15:Q_BARE", "2026-11-04", 15)]
+    fill = [u("wf:2026-11-11:10:Q_BARE", "2026-11-11", 10)] + \
+        [dict(u(f"wf:2026-11-18:15:p{q}:Q_BARE", "2026-11-18", 15), slice_id=f"2026-11-18:15:p{q}", refills="s1:2026-11-18:15:Q_BARE") for q in range(4)] + \
+        [dict(u(f"wf:2026-11-04:15:p{q}:Q_BARE", "2026-11-04", 15), slice_id=f"2026-11-04:15:p{q}", refills="s1:2026-11-04:15:Q_BARE") for q in range(4)]
+    pages["s1:2026-11-18:10:Q_BARE"] = [("p1", "a1", "qqq bears win the day"), ("p2", "a2", "qqq bulls run hard")]
+    pages["s1:2026-11-18:15:Q_BARE"] = [("p9", "a9", "a truncated page must not be read")]
+    pages["wf:2026-11-18:15:p0:Q_BARE"] = [("p3", "a3", "qqq looks soft into close")]
+    pages["wf:2026-11-11:10:Q_BARE"] = [("p4", "a4", "qqq gap up at the open"), ("p5", "a5", "qqq flat and boring")]
+    (tmp_path / "plan.json").write_text(json.dumps(s1)); (tmp_path / "fill.json").write_text(json.dumps(fill))
+    _ledger(tmp_path / "s1", {"s1:2026-11-18:10:Q_BARE": "COMPLETE", "s1:2026-11-18:15:Q_BARE": "TRUNCATED", "s1:2026-11-04:15:Q_BARE": "TRUNCATED"})
+    _ledger(tmp_path / "wf", {x["unit_id"]: "COMPLETE" for x in fill if "11-04" not in x["day"]} |
+            {x["unit_id"]: ("FAILED" if x["slice_id"].endswith("p2") else "COMPLETE") for x in fill if "11-04" in x["day"]})
+    ident = "1" * 64
+    lab = lambda pid, text, c: json.dumps(dict(post_id=pid, inference_identity=ident, text_hash="h-" + text, label_class=c))
+    labels = tmp_path / "s1" / "labels.jsonl"
+    labels.write_text(lab("p1", "qqq bears win the day", "bearish") + "\n" + lab("p2", "qqq bulls run hard", "bullish") + "\n")
+    (tmp_path / "s1" / "progress_receipt.json").write_text(json.dumps(dict(status="PARTIAL_NOT_FINAL",
+                                                           labels_sha256=hashlib.sha256(labels.read_bytes()).hexdigest())))
+    fl = tmp_path / "wf" / "labels.jsonl"; fl.write_text(lab("p4", "qqq gap up at the open", "bullish") + "\n")
+    args = argparse.Namespace(research=tmp_path, plan=tmp_path / "plan.json", snapshot=tmp_path / "s1", labels=labels, identity=ident,
+                              as_of="2026-11-29", fill_plan=tmp_path / "fill.json", fill_snapshot=tmp_path / "wf", fill_labels=fl)
+    rows = {r["week"]: r for r in stage(args)[0]}
+    w18, w11, w04 = rows["2026-11-16"], rows["2026-11-09"], rows["2026-11-02"]
+    assert (w18["planned_hours"], w18["hours"], w18["incomplete_hours"], w18["fill_hours"]) == (2, 2, 0, 0)   # the refilled hour is done
+    assert (w18["posts"], w18["posts_classified"], w18["bear"], w18["bull"]) == (3, 2, 1, 1)                   # parts read, truncated page not
+    assert (w11["fill_days"], w11["fill_hours"], w11["planned_hours"], w11["posts"], w11["bull"]) == (1, 1, 1, 2, 1)
+    assert w11["status"] == "PARTIAL"
+    assert (w04["incomplete_hours"], w04["reason"], w04["posts"]) == (1, "NOT_COLLECTED", 0)                   # one part failed: the hour stays missing
+    args.fill_labels = None
+    assert {r["week"]: r for r in stage(args)[0]}["2026-11-09"]["reason"] == "CLASSIFICATION_PENDING"
