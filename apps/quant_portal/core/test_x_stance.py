@@ -256,7 +256,7 @@ class XStanceBearJsonTests(TestCase):
         self.assertEqual(self.client.get(reverse("x_stance_bear_json")).status_code, 302)
 
     def test_missing_sidecar_is_no_panel_and_a_new_one_is_read_on_the_next_request(self):
-        self.assertEqual(self.get(), {"bear_history": None, "sidecar_sha256": None})
+        self.assertEqual(self.get(), {"bear_history": None, "sidecar_sha256": None, "stage_sha256": None})
         side = Path(self.tmp.name) / "qqq_bear_history.json"
         payload = self.sidecar()
         side.write_text(json.dumps(payload), encoding="utf-8")
@@ -277,3 +277,37 @@ class XStanceBearJsonTests(TestCase):
         self.assertIn(second["sidecar_sha256"], page)
         self.client.force_login(self.other)
         self.assertNotIn('id="x-bear-data"', self.client.get(reverse("dashboard")).content.decode())
+
+    def test_staged_weeks_join_the_monthly_table_until_the_final_table_has_weeks(self):
+        from scripts.x_stance_v1.bear_history import STAGE_METHOD, weeks
+        def _stage():                                                                # made-up staged weeks
+            rows = [dict(week=w, hours=6, authors=9, bull=4, bear=2, neutral=3, unknown=0, planned_days=1, planned_hours=6, incomplete_hours=0,
+                         posts=20, posts_to_classify=20, posts_classified=15, classification_failed=1, filtered_posts=0, status="PARTIAL",
+                         reason=None, priceDate=None, close=None) for w in weeks("2026-11-29")]
+            return dict(asOf="2026-11-29", method=STAGE_METHOD, weeks=rows,
+                        stage=dict(kind="STAGE", status="PARTIAL_NOT_FINAL", version="stage-x", snapshotAt="2026-12-01T00:00:00Z",
+                                   chunksImported=7, chunksTotal=9, labelsSha256="0" * 64, identity="1" * 64, filter="noise-filter-v1"))
+        def _with_weeks():                                                           # a final table with its own weeks
+            d = self.sidecar(); d["method"] = "s1-bare-author-month-final-v1"
+            d["weeks"] = [dict(week=w, hours=6, authors=9, bull=4, bear=2, neutral=3, unknown=0, priceDate=None, close=None) for w in weeks("2026-11-29")]
+            return d
+        side, stage = Path(self.tmp.name) / "qqq_bear_history.json", Path(self.tmp.name) / "qqq_bear_history_stage.json"
+        main = self.sidecar(); main["asOf"] = "2026-11-29"
+        side.write_text(json.dumps(main), encoding="utf-8")
+        stage.write_text(json.dumps(_stage()), encoding="utf-8")
+        got = self.get()
+        self.assertEqual(got["bear_history"]["weeksSource"], "STAGE")
+        self.assertEqual(len(got["bear_history"]["weeks"]), 104)
+        self.assertEqual(got["bear_history"]["weeksStage"]["chunksImported"], 7)
+        self.assertEqual(len(got["stage_sha256"]), 64)
+        self.assertEqual([r["month"] for r in got["bear_history"]["months"]], [r["month"] for r in main["months"]])   # months untouched
+        final = _with_weeks(); final["asOf"] = "2026-11-29"
+        side.write_text(json.dumps(final), encoding="utf-8")
+        got = self.get()
+        self.assertEqual(got["bear_history"]["weeksSource"], "FINAL")                # the final weeks win once they pass
+        self.assertIsNone(got["stage_sha256"])
+        self.assertTrue(all("status" not in r for r in got["bear_history"]["weeks"]))
+        stage.write_text("{damaged", encoding="utf-8")
+        side.write_text(json.dumps(main), encoding="utf-8")
+        got = self.get()                                                             # a damaged staged file: months only
+        self.assertNotIn("weeks", got["bear_history"]); self.assertIsNone(got["stage_sha256"])

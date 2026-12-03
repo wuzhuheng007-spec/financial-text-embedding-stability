@@ -152,3 +152,87 @@ def test_damaged_filter_fields_are_refused(tmp_path, damage):
     p = _with_filter()
     damage(p)
     assert read(_write(tmp_path, p)) is None
+
+
+def _stage():
+    """A made-up staged file: every third week unsampled, one week with plan pages missing, the rest partly classified,
+    except two complete weeks; no real figure."""
+    from scripts.x_stance_v1.bear_history import STAGE_METHOD
+    rows = []
+    for i, w in enumerate(weeks("2026-11-29")):
+        off = i % 3 == 2
+        r = dict(week=w, hours=0 if off else 6, authors=0 if off else 12, bull=0 if off else 5, bear=0 if off else 2, neutral=0 if off else 3,
+                 unknown=0 if off else 2, planned_days=0 if off else 1, planned_hours=0 if off else 6, incomplete_hours=0, posts=0 if off else 40,
+                 posts_to_classify=0 if off else 38, posts_classified=0 if off else 30, classification_failed=0 if off else 3, filtered_posts=0 if off else 4,
+                 status=None if off else "PARTIAL", reason="NOT_SAMPLED" if off else None, priceDate=None if off else w, close=None if off else 500.0 + i)
+        rows.append(r)
+    rows[0].update(posts_classified=38, status="FULL")
+    rows[1].update(posts_classified=38, status="FULL")
+    rows[4].update(hours=5, incomplete_hours=1, status=None, reason="PLAN_INCOMPLETE")
+    return dict(asOf="2026-11-29", method=STAGE_METHOD, weeks=rows,
+                stage=dict(kind="STAGE", status="PARTIAL_NOT_FINAL", version="stage-20261201T000000Z", snapshotAt="2026-12-01T00:00:00Z",
+                           chunksImported=7, chunksTotal=9, labelsSha256="0" * 64, identity="1" * 64, filter="noise-filter-v1"))
+
+
+def _write_stage(tmp_path, payload):
+    p = tmp_path / "qqq_bear_history_stage.json"
+    p.write_text(json.dumps(payload), encoding="utf-8")
+    return p
+
+
+def test_stage_file_reads(tmp_path):
+    from scripts.x_stance_v1.bear_history_read import read_stage
+    d = read_stage(_write_stage(tmp_path, _stage()))
+    assert len(d["weeks"]) == 104 and d["stage"]["chunksImported"] == 7
+    assert [r["status"] for r in d["weeks"][:3]] == ["FULL", "FULL", None] and d["weeks"][4]["reason"] == "PLAN_INCOMPLETE"
+    assert d["weeks"][3]["posts_classified"] == 30 and d["weeks"][3]["classification_failed"] == 3
+
+
+@pytest.mark.parametrize("damage", [
+    lambda p: p.update(method="s1-bare-author-month-final-v1"),                          # not a staged file
+    lambda p: p["stage"].update(status="FINAL"),                                         # a staged file can never say FINAL
+    lambda p: p["stage"].update(chunksImported=9),                                       # all chunks in: that is the final table's job
+    lambda p: p["weeks"].pop(7),                                                         # a missing week key
+    lambda p: p["weeks"][0].update(posts_classified=37),                                 # FULL with posts still to classify
+    lambda p: p["weeks"][3].update(posts_classified=38),                                 # PARTIAL with every post classified
+    lambda p: p["weeks"][3].update(posts_classified=39),                                 # more classified than to classify
+    lambda p: p["weeks"][3].update(reason="NOT_SAMPLED"),                                # a reason next to a status
+    lambda p: p["weeks"][2].update(reason=None),                                         # neither status nor reason
+    lambda p: p["weeks"][4].update(status="PARTIAL", reason=None),                       # a point with plan pages missing
+    lambda p: p["weeks"][3].update(bull=0, bear=0, neutral=0),                           # a point with no eligible author
+    lambda p: p["weeks"][3].update(classification_failed=31),                            # more failures than classified posts
+    lambda p: p["weeks"][3].update(hours=5),                                             # hours do not add up to the plan
+    lambda p: p["weeks"][3].update(priceDate="2024-11-01"),                              # price from another week
+])
+def test_damaged_stage_file_is_refused(tmp_path, damage):
+    from scripts.x_stance_v1.bear_history_read import read_stage
+    payload = _stage()
+    damage(payload)
+    assert read_stage(_write_stage(tmp_path, payload)) is None
+
+
+def test_final_weeks_win_over_staged_weeks_and_months_never_come_from_the_stage(tmp_path):
+    from scripts.x_stance_v1.bear_history_read import read_stage, with_weeks
+    stage = read_stage(_write_stage(tmp_path, _stage()))
+    sampled = read(FIXTURE)
+    assert with_weeks(None, stage) is None                                               # no monthly table: no panel at all
+    if sampled["asOf"] == "2026-11-29":
+        joined = with_weeks(sampled, stage)
+        assert joined["weeksSource"] == "STAGE" and joined["months"] == sampled["months"] and len(joined["weeks"]) == 104
+    other = dict(sampled, asOf="2026-10-31")
+    assert "weeks" not in with_weeks(other, stage)                                       # a staged file of another as-of day is ignored
+    final = read(_write(tmp_path, _with_weeks()))
+    joined = with_weeks(final, stage)
+    assert joined["weeksSource"] == "FINAL" and joined["weeks"] == final["weeks"] and "weeksStage" not in joined
+
+
+def test_stage_status_follows_the_page_rules():
+    from scripts.x_stance_v1.bear_history import stage_status
+    base = dict(planned_hours=6, hours=6, incomplete_hours=0, posts_to_classify=10, posts_classified=10, bull=1, bear=0, neutral=0)
+    assert stage_status(base) == ("FULL", None)                                         # 0 bearish of 1 eligible is 0 %, a point
+    assert stage_status(dict(base, posts_classified=4)) == ("PARTIAL", None)
+    assert stage_status(dict(base, planned_hours=0, hours=0)) == (None, "NOT_SAMPLED")
+    assert stage_status(dict(base, hours=0, incomplete_hours=6)) == (None, "NOT_COLLECTED")
+    assert stage_status(dict(base, hours=5, incomplete_hours=1)) == (None, "PLAN_INCOMPLETE")
+    assert stage_status(dict(base, posts_classified=0, bull=0)) == (None, "CLASSIFICATION_PENDING")
+    assert stage_status(dict(base, bull=0)) == (None, "NO_ELIGIBLE_AUTHOR")

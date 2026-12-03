@@ -831,11 +831,15 @@ def _x_bear_payload():
         sys.path.insert(0, str(REPO_ROOT))
     try:
         from scripts.x_stance_v1 import store
-        from scripts.x_stance_v1.bear_history_read import read
+        from scripts.x_stance_v1.bear_history_read import read, read_stage, with_weeks
         f = store.db_path().parent / "qqq_bear_history.json"
+        g = f.with_name("qqq_bear_history_stage.json")
         blob = f.read_bytes() if f.is_file() and f.stat().st_size <= 100_000 else None
-        return {"bear_history": read(f) if blob is not None else None,
-                "sidecar_sha256": hashlib.sha256(blob).hexdigest() if blob is not None else None}
+        staged = g.read_bytes() if g.is_file() and g.stat().st_size <= 100_000 else None
+        history = with_weeks(read(f), read_stage(g) if staged is not None else None) if blob is not None else None
+        return {"bear_history": history,
+                "sidecar_sha256": hashlib.sha256(blob).hexdigest() if blob is not None else None,
+                "stage_sha256": hashlib.sha256(staged).hexdigest() if staged is not None and history and history.get("weeksSource") == "STAGE" else None}
     except Exception as exc:  # noqa: BLE001 - an unreadable sidecar is a status, not a page error
         return {"bear_history": None, "state": "READ_ERROR", "error_class": type(exc).__name__}
 

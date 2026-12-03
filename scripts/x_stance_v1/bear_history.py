@@ -280,6 +280,146 @@ def coverage(args):
     print(json.dumps(dict(summary), indent=1))
 
 
+STAGE_METHOD = "s1-bare-author-week-stage-v1"
+STAGE_STATUSES = ("FULL", "PARTIAL")
+STAGE_REASONS = ("NOT_SAMPLED", "NOT_COLLECTED", "PLAN_INCOMPLETE", "CLASSIFICATION_PENDING", "NO_ELIGIBLE_AUTHOR")
+
+
+def stage_status(w):
+    """A staged week: FULL (plan pages and classification complete, eligible authors), PARTIAL (plan pages complete,
+    some posts classified, eligible authors among them), or a reason and no share."""
+    if not w["planned_hours"]:
+        return None, "NOT_SAMPLED"
+    if not w["hours"]:
+        return None, "NOT_COLLECTED"
+    if w["incomplete_hours"]:
+        return None, "PLAN_INCOMPLETE"
+    if w["posts_to_classify"] and not w["posts_classified"]:
+        return None, "CLASSIFICATION_PENDING"
+    if not w["bull"] + w["bear"] + w["neutral"]:
+        return None, "NO_ELIGIBLE_AUTHOR"
+    return ("FULL" if w["posts_classified"] == w["posts_to_classify"] else "PARTIAL"), None
+
+
+def stage(args):
+    """Weeks from a verified progress snapshot of a running S1 pass, written to their own file (never the final table).
+    Only labels of imported chunks are in the progress file; a post without a label is pending and casts no vote (it is
+    neither neutral nor excluded); a classification failure is counted apart and is never a direction."""
+    sys.path.insert(0, str(args.research))
+    from scripts.qqq_x_10y import probe_summary as ps
+    from scripts.x_stance_v1 import provider
+    from . import post_filter
+    receipt = json.loads(args.labels.with_name("progress_receipt.json").read_bytes())
+    with args.labels.open("rb") as f:
+        file_hash = hashlib.file_digest(f, "sha256").hexdigest()
+    if receipt.get("status") != "PARTIAL_NOT_FINAL" or receipt.get("labels_sha256") != file_hash:
+        raise ValueError("progress labels do not match their progress receipt")
+    labels = {}
+    with args.labels.open(encoding="utf-8") as f:
+        for line in f:
+            r = json.loads(line)
+            if r["post_id"] in labels or r["inference_identity"] != args.identity:
+                raise ValueError("duplicate label or unexpected inference identity")
+            labels[r["post_id"]] = r
+    data = json.loads(args.plan.read_bytes())
+    with sqlite3.connect((args.snapshot / "probe_ledger.sqlite3").resolve().as_uri() + "?mode=ro", uri=True) as db:
+        states = dict(db.execute("SELECT unit_id,status FROM probe_units"))
+    keys = weeks(args.as_of)
+    plan = {w: dict(days=set(), hours=set(), done=set(), other=set()) for w in keys}
+    entries = []                                       # (week, author, post, vote, text, day); vote "pending" = no label yet
+    for unit in data:
+        if unit["month"] not in months(args.as_of) or unit["day"] > args.as_of or unit["query_id"] != "Q_BARE":
+            continue
+        w = week_of(unit["day"])
+        if w not in plan:
+            continue
+        plan[w]["days"].add(unit["day"]); plan[w]["hours"].add(unit["slice_id"])
+        if states.get(unit["unit_id"]) != "COMPLETE":
+            plan[w]["other"].add(unit["slice_id"])
+            continue
+        plan[w]["done"].add(unit["slice_id"])
+        for pid, post in ps.unit_sets(ps.read_pages(args.snapshot, unit["unit_id"]), unit["since_time"], unit["until_time"])["MAIN"].items():
+            author = ps.author_id(post)
+            if not author:
+                continue
+            norm = provider.normalize_twitterapi_io(post, now="", batch="", mode="RETROSPECTIVE_VISIBLE_NOW")
+            label = labels.get(pid)
+            if not norm["author_text"].strip():
+                vote = "unknown"
+            elif not label:
+                vote = "pending"
+            elif label["text_hash"] != norm["text_hash"]:
+                raise ValueError("content revision mismatch")
+            else:
+                vote = {"bullish": "bull", "bearish": "bear", "neutral": "neutral"}.get(label["label_class"], "unknown")
+            entries.append((w, str(author), pid, vote, norm["author_text"], unit["day"],
+                            bool(label) and label["label_class"] == "failure"))
+    flags = post_filter.flag({pid: (text, author, day) for _, author, pid, _, text, day, _ in entries})
+    votes = defaultdict(lambda: defaultdict(dict))
+    stats = {w: Counter() for w in keys}
+    seen = set()
+    for w, author, pid, vote, text, day, failed in entries:
+        if (w, pid) in seen:                           # the same post returned by two hours of one week counts once
+            continue
+        seen.add((w, pid))
+        s = stats[w]
+        s["posts"] += 1
+        if text.strip():                               # a post with no author text has nothing to classify
+            s["posts_to_classify"] += 1
+            s["posts_classified"] += vote != "pending"
+        s["classification_failed"] += failed
+        if flags[pid]["reasons"]:
+            s["filtered_posts"] += 1
+            continue
+        if vote != "pending":
+            votes[w][author][pid] = vote
+    counts = author_votes(votes)
+    rows = []
+    for w in keys:
+        p, s, c = plan[w], stats[w], counts[w]
+        row = dict(week=w, planned_days=len(p["days"]), planned_hours=len(p["hours"]), hours=len(p["done"]),
+                   incomplete_hours=len(p["other"]), posts=s["posts"], posts_to_classify=s["posts_to_classify"],
+                   posts_classified=s["posts_classified"], classification_failed=s["classification_failed"],
+                   filtered_posts=s["filtered_posts"], authors=len(votes[w]),
+                   **{k: c[k] for k in ("bull", "bear", "neutral", "unknown")})
+        row["status"], row["reason"] = stage_status(row)
+        rows.append(row)
+    return rows, receipt, file_hash, post_filter.VERSION
+
+
+def write_stage(args):
+    rows, receipt, file_hash, filter_version = stage(args)
+    quotes = read_quotes(args)
+    for r in rows:
+        stop = min((date.fromisoformat(r["week"]) + timedelta(days=6)).isoformat(), args.as_of)
+        last = max((d for d in quotes if r["week"] <= d <= stop), default=None)
+        r.update(priceDate=last, close=quotes.get(last))
+    snap = json.loads((args.labels.parent / "snapshot_manifest.json").read_bytes()) if (args.labels.parent / "snapshot_manifest.json").exists() else {}
+    taken = snap.get("taken_at_utc")
+    meta = dict(kind="STAGE", status=receipt["status"], version=f"stage-{taken or receipt['at_utc']}",
+                snapshotAt=taken and f"{taken[:4]}-{taken[4:6]}-{taken[6:8]}T{taken[9:11]}:{taken[11:13]}:{taken[13:15]}Z",
+                chunksImported=receipt["chunks_imported"], chunksTotal=receipt["chunks_total"], labelsSha256=file_hash,
+                identity=args.identity, filter=filter_version)
+    import tempfile
+    with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=args.output.parent, delete=False) as f:
+        json.dump(dict(asOf=args.as_of, method=STAGE_METHOD, stage=meta, weeks=rows), f, indent=1)
+        tmp = f.name
+    os.replace(tmp, args.output)
+    print(json.dumps(dict(weeks=len(rows), **Counter(r["status"] or r["reason"] for r in rows)), indent=1))
+
+
+def read_quotes(args):
+    quotes = {}
+    with args.daily.open(encoding="utf-8-sig") as f:
+        for r in csv.DictReader(f):
+            quotes[r["date"]] = float(r["close"])
+    with args.tail.open(encoding="utf-8-sig") as f:
+        for r in csv.DictReader(f):
+            if r["symbol"] == "US.QQQ" and r["frequency"] == "DAY" and r["autype"] == "0" and r["research_eligible"] == "1":
+                quotes[r["local_date"]] = float(r["close"])
+    return quotes
+
+
 def build(args):
     rows, coverage, weekly = monthly_sample(args)
     if args.command == "draw":
@@ -299,14 +439,7 @@ def build(args):
                 raise ValueError("invalid review or source revision")
             counts[r["month"]][lab["stance"]] += 1
         method = "s1-bare-author-month-text-review-v1"
-    quotes = {}
-    with args.daily.open(encoding="utf-8-sig") as f:
-        for r in csv.DictReader(f):
-            quotes[r["date"]] = float(r["close"])
-    with args.tail.open(encoding="utf-8-sig") as f:
-        for r in csv.DictReader(f):
-            if r["symbol"] == "US.QQQ" and r["frequency"] == "DAY" and r["autype"] == "0" and r["research_eligible"] == "1":
-                quotes[r["local_date"]] = float(r["close"])
+    quotes = read_quotes(args)
     result = []
     for m in months(args.as_of):
         last = max((d for d in quotes if d.startswith(m) and d <= args.as_of), default=None)
@@ -334,7 +467,7 @@ def build(args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["draw","build","final","coverage"])
+    parser.add_argument("command", choices=["draw","build","final","coverage","stage"])
     parser.add_argument("--as-of", required=True)
     for name in ("research","plan","snapshot","output","labels","daily","tail"):
         parser.add_argument("--"+name, type=Path, required=name in ("research","plan","snapshot","output"))
@@ -344,6 +477,8 @@ if __name__ == "__main__":
         coverage(args); sys.exit(0)
     if args.command != "draw" and not (args.labels and args.daily and args.tail):
         parser.error("build and final require labels, daily prices and the price tail")
-    if args.command == "final" and (not args.identity or len(args.identity) != 64):
-        parser.error("final requires a full pinned inference identity")
+    if args.command in ("final", "stage") and (not args.identity or len(args.identity) != 64):
+        parser.error("final and stage require a full pinned inference identity")
+    if args.command == "stage":
+        write_stage(args); sys.exit(0)
     build(args)

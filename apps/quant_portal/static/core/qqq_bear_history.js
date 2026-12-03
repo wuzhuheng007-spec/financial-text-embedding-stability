@@ -24,11 +24,14 @@
     return e;
   }
   const eligible = r => r.bull + r.bear + r.neutral;
-  const share = (r, key) => { const n = eligible(r); return n > 0 ? 100 * r[key] / n : null; };
+  // a week with a reason has no share even with eligible authors (a staged week whose plan pages did not all return)
+  const share = (r, key) => { const n = eligible(r); return n > 0 && !r.reason ? 100 * r[key] / n : null; };
+  const partial = r => r.status === 'PARTIAL';    // staged week: some posts still unclassified (a hollow point)
   // the final build only: bearish share among authors voting on long posts, and the likes of bearish posts among the
   // likes of bullish and bearish posts (each post's likes capped at the build's 99th percentile)
   const longShare = r => { if (r.long_bear == null) return null; const n = r.long_bull + r.long_bear + r.long_neutral; return n > 0 ? 100 * r.long_bear / n : null; };
   const likeShare = r => { if (r.bear_likes == null) return null; const n = r.bull_likes + r.bear_likes; return n > 0 ? 100 * r.bear_likes / n : null; };
+  const staged = (rows, i) => i > 0 && (partial(rows[i]) || partial(rows[i - 1]));   // a change that involves a staged value
   function change(rows, i) {                     // against the period right before, never the last period that has a value
     if (i <= 0) return null;
     const a = share(rows[i], 'bear'), b = share(rows[i - 1], 'bear');
@@ -59,6 +62,7 @@
     const sampled = history.method === SAMPLED;
     const asOf = history.asOf;
     const weekly = Array.isArray(history.weeks) && history.weeks.length > 0;
+    const stage = history.weeksSource === 'STAGE' ? history.weeksStage : null;   // staged weeks of a running S1 pass
     const GRAN = {
       month: {rows: history.months, spans: [6, 12, 24], span: 12, word: t('月', 'month'), prev: t('较上月', 'Month over month'),
         name: (r, last) => r.month + (last && r.month === asOf.slice(0, 7) &&
@@ -114,6 +118,11 @@
     longLabel.append(longBox, document.createTextNode(t(' 叠加长文看空占比', ' Overlay long-post bearish share')));
     likeLabel.append(likeBox, document.createTextNode(t(' 叠加点赞加权看空占比', ' Overlay like-weighted bearish share')));
     tools.append(granBox, spanLabel, pickLabel, compare, ...(finalExtras ? [longLabel, likeLabel] : []));
+    const stageNote = el('p', 'qb-note qb-stage-note', stage
+      ? t(`阶段版周线（非正式）：S1 分类仍在进行，快照 ${stage.snapshotAt.replace('T', ' ').replace('Z', ' UTC')}，已导入 ${stage.chunksImported}/${stage.chunksTotal} 块。实心点 = 本周计划页和分类都已完整；空心点 = 计划页完整、部分帖子已分类，未分类的帖子不计入任何方向；分类失败单独计数，不算中性。涉及空心点的“较上周”是阶段值。正式周表通过校验后自动替换本版。`,
+          `Staged weekly line (not final): S1 classification is still running; snapshot ${stage.snapshotAt.replace('T', ' ').replace('Z', ' UTC')}, ${stage.chunksImported}/${stage.chunksTotal} chunks imported. Solid dot = the week's plan pages and classification are complete; hollow dot = plan pages complete and some posts classified; unclassified posts count for no direction; classification failures are counted apart, never as neutral. A week-over-week change involving a hollow dot is a staged value. The final weekly table replaces this once it passes validation.`)
+      : '');
+    stageNote.hidden = true;
     const weekNote = el('p', 'qb-note', weekly
       ? t('按周：每周的数值只来自 S1 当周抽中的 1–3 天搜索小时里发帖的作者，不代表整周 X 上的市场情绪。没有抽样、抽样未采到、有采样但无有效作者、分类未完成的周分别标出原因，比例留空并断线，不用相邻周补；较上周只和紧邻的上一日历周比较。',
           'Weekly: each value comes only from authors posting in the 1-3 sampled days of S1 search hours that week; it is not the market mood of the whole week on X. Weeks not sampled, sampled but not collected, sampled with no eligible author, or not yet classified are marked with their reason, left empty and the line breaks; no neighbour fills them. Week over week compares only with the calendar week right before.')
@@ -166,19 +175,21 @@
       el('p', '', t('收盘价取该期最后一个有合格价格的交易日，未复权（不含分红），只作展示，不参与收益计算；涨跌幅由这些展示收盘价相除得到。* 表示该期尚未结束。',
         'The close is the last session in the period with an eligible price, unadjusted (dividends not included), for display only and never used for returns; moves are ratios of these display closes. * marks a period still in progress.')),
       tableWrap);
-    box.append(head, desc, apart, tools, weekNote, metrics, counts, brush, cards, legend, explain);
+    box.append(head, desc, apart, tools, stageNote, weekNote, metrics, counts, brush, cards, legend, explain);
 
     function missingText(r) {                      // why a period has no share; a week says which of the four reasons
       const why = {NOT_SAMPLED: t('未抽样（S1 本周没有安排搜索）', 'not sampled (S1 scheduled no search this week)'),
         NOT_COLLECTED: t('已安排抽样但未采到', 'sampled but nothing collected'),
         NO_ELIGIBLE_AUTHOR: t('有采样但无有效作者', 'sampled, no eligible author'),
-        CLASSIFICATION_PENDING: t('分类尚未完成', 'classification not finished')}[r.reason];
+        CLASSIFICATION_PENDING: t('分类尚未完成', 'classification not finished'),
+        PLAN_INCOMPLETE: t(`计划页不完整（${r.incomplete_hours} / ${r.planned_hours} 个搜索小时未完整返回）`, `plan pages incomplete (${r.incomplete_hours} of ${r.planned_hours} search hours did not return in full)`)}[r.reason];
       return why || (r.hours === 0 ? t('未采集（本期无搜索小时）', 'not collected (no search hour)') : t('缺值（有效作者为 0）', 'missing (no eligible author)'));
     }
     function fill() {                               // everything that depends on the grouping but not on the window
       const rows = rowsOf(), g = G();
       for (const k in granButtons) granButtons[k].setAttribute('aria-pressed', String(k === gran));
       weekNote.hidden = weekly && gran === 'month';
+      stageNote.hidden = !stage || gran !== 'week';
       period.textContent = `${nameOf(0)} — ${nameOf(rows.length - 1)} · ` + t(`数据截至 ${asOf}`, `data through ${asOf}`);
       changeCard.name.textContent = t(`看空占比${g.prev} · 个百分点`, `Change in bearish share, ${g.prev.toLowerCase()} · percentage points`);
       spanPick.replaceChildren();
@@ -191,12 +202,17 @@
       const table = el('table', 'qb-table'), hr = table.createTHead().insertRow();
       [t(gran === 'week' ? '周（周一）' : '月份', gran === 'week' ? 'Week (Monday)' : 'Month'), t('搜索小时', 'Search hours'), t('看空', 'Bearish'), t('看多', 'Bullish'),
        t('中性', 'Neutral'), t('排除', 'Excluded'), t('有效作者', 'Eligible'), t('看空占比', 'Bearish share'), g.prev, t('收盘日', 'Close date'),
-       t('收盘价 USD', 'Close USD'), t('收盘涨跌', 'Close move')].forEach(v => hr.append(el('th', '', v)));
+       t('收盘价 USD', 'Close USD'), t('收盘涨跌', 'Close move'),
+       ...(stage && gran === 'week' ? [t('状态', 'State'), t('已分类 / 待分类帖', 'Posts classified / to classify'), t('分类失败', 'Classification failures')] : [])].forEach(v => hr.append(el('th', '', v)));
       const body = table.createTBody();
       rows.forEach((r, i) => {
         const row = body.insertRow();
-        [nameOf(i), r.hours, r.bear, r.bull, r.neutral, r.unknown, eligible(r), pct(share(r, 'bear')), pp(change(rows, i)), r.priceDate || '—',
-         r.close == null ? '—' : r.close.toFixed(2), signed(move(rows, i))].forEach(v => { row.insertCell().textContent = String(v); });
+        const d = change(rows, i);
+        [nameOf(i), r.hours, r.bear, r.bull, r.neutral, r.unknown, eligible(r), share(r, 'bear') == null ? '— ' + missingText(r) : pct(share(r, 'bear')),
+         pp(d) + (d != null && staged(rows, i) ? t('（阶段值）', ' (staged)') : ''), r.priceDate || '—',
+         r.close == null ? '—' : r.close.toFixed(2), signed(move(rows, i)),
+         ...(stage && gran === 'week' ? [r.status === 'FULL' ? t('完整', 'complete') : r.status === 'PARTIAL' ? t('部分分类', 'partly classified') : t('缺失', 'missing'),
+           `${r.posts_classified} / ${r.posts_to_classify}`, r.classification_failed] : [])].forEach(v => { row.insertCell().textContent = String(v); });
       });
       tableWrap.replaceChildren(table);
     }
@@ -222,13 +238,13 @@
       const label = (xx, yy, txt, anchor = 'start', cls = 'qb-axis') => g.append(svg('text', {x: xx, y: yy, 'text-anchor': anchor, class: cls}, txt));
       return {g, line, label};
     }
-    function trace(c, values, scale, cls, radius) {
+    function trace(c, values, scale, cls, radius, hollow = () => false) {
       let prior = null;
       visible().forEach(i => {
         const v = values[i];
         if (v == null) { prior = null; return; }
         if (prior != null) c.line(xOf(i - 1), scale(prior), xOf(i), scale(v), cls);
-        c.g.append(svg('circle', {cx: xOf(i), cy: scale(v), r: radius, class: cls}));
+        c.g.append(svg('circle', {cx: xOf(i), cy: scale(v), r: radius, class: cls + (hollow(i) ? ' qb-partial' : '')}));
         prior = v;
       });
     }
@@ -323,6 +339,7 @@
 
     function render(refocus = false) {
       const rows = rowsOf(), g = G(), r = rows[selected], n = eligible(r), prev = selected > 0 ? rows[selected - 1] : null;
+      const has = share(r, 'bear') != null;
       pick.selectedIndex = selected;
       spanPick.replaceChildren(...[...spanPick.children].filter(o => !o.dataset.custom));
       let spanIdx = [...spanPick.children].findIndex(o => Number(o.value) === span);
@@ -335,13 +352,16 @@
       metrics.replaceChildren();
       const add = (name, value, cls = '') => { const d = el('div'), v = el('strong', cls, value); d.append(el('small', '', name), v); metrics.append(d); return v; };
       add(t('看空占比', 'Bearish share') + ' · ' + nameOf(selected),
-        n ? pct(share(r, 'bear')) : missingText(r), 'qb-hot');
+        has ? pct(share(r, 'bear')) + (partial(r) ? t('（阶段值）', ' (staged)') : '') : missingText(r), 'qb-hot');
       const ratio = add(t('看空人数 / 有效作者数', 'Bearish / eligible authors'), `${r.bear} / ${n}`);
       if (n > 0 && n < 5) ratio.append(el('small', 'qb-thin-note', t('样本极小', 'tiny sample')));   // 1 / 1 is 100 %, but from one author
+      if (gran === 'week' && r.posts_to_classify != null && r.planned_hours)
+        add(t('分类进度', 'Classification'), t(`已分类 ${r.posts_classified}/${r.posts_to_classify} · 有效作者 ${n}` + (r.classification_failed ? ` · 分类失败 ${r.classification_failed}` : ''),
+          `classified ${r.posts_classified}/${r.posts_to_classify} · eligible authors ${n}` + (r.classification_failed ? ` · failures ${r.classification_failed}` : '')));
       if (gran === 'week' && r.planned_hours != null)
         add(t('本周抽样', 'Sampled this week'), r.planned_hours ? t(`${r.planned_days} 天 · ${r.planned_hours} 小时`, `${r.planned_days} d · ${r.planned_hours} h`) : t('未抽样', 'not sampled'));
       add(t('上期占比', 'Previous period') + (prev ? ' · ' + nameOf(selected - 1) : ''), prev ? pct(share(prev, 'bear')) : '—');
-      add(g.prev, pp(change(rows, selected)), 'qb-hot');
+      add(g.prev, pp(change(rows, selected)) + (change(rows, selected) != null && staged(rows, selected) ? t('（阶段值）', ' (staged)') : ''), 'qb-hot');
       add(t('收盘价', 'Close') + ' · ' + (r.priceDate || '—'), r.close == null ? '—' : '$' + r.close.toFixed(2));
       add(t('收盘涨跌（较上期）', 'Close move (vs previous)'), signed(move(rows, selected)));
       if (r.bear_likes != null) {
@@ -365,8 +385,8 @@
       if (bullBox.checked) trace(s, bulls, ys, 'qb-bull', 2.4);
       if (longBox.checked) trace(s, longs, ys, 'qb-long', 2.4);
       if (likeBox.checked) trace(s, liked, ys, 'qb-liked', 2.4);
-      trace(s, bears, ys, 'qb-bear', 3.8);
-      idx.forEach(i => { if (!eligible(rows[i])) s.label(xOf(i), ys(0) - 6, rows[i].reason === 'NOT_SAMPLED' || (!rows[i].reason && rows[i].hours === 0) ? '○' : '×', 'middle', 'qb-axis qb-none'); });
+      trace(s, bears, ys, 'qb-bear', 3.8, i => partial(rows[i]));
+      idx.forEach(i => { if (bears[i] == null) s.label(xOf(i), ys(0) - 6, rows[i].reason === 'NOT_SAMPLED' || (!rows[i].reason && rows[i].hours === 0) ? '○' : '×', 'middle', 'qb-axis qb-none'); });
       dateTicks(s, 184);
       hits(s, 14, 156, true);
 
@@ -383,7 +403,7 @@
         const d = changes[i];
         if (d == null) return;
         const dy = d / bound * half;
-        c.g.append(svg('rect', {x: xOf(i) - bw / 2, y: Math.min(zero, zero - dy), width: bw, height: Math.max(1, Math.abs(dy)), class: d > 0 ? 'qb-rise' : d < 0 ? 'qb-fall' : 'qb-flat'}));
+        c.g.append(svg('rect', {x: xOf(i) - bw / 2, y: Math.min(zero, zero - dy), width: bw, height: Math.max(1, Math.abs(dy)), class: (d > 0 ? 'qb-rise' : d < 0 ? 'qb-fall' : 'qb-flat') + (staged(rows, i) ? ' qb-staged' : '')}));
       });
       dateTicks(c, 145);
       hits(c, 8, 128, false);
@@ -439,5 +459,5 @@
     render();
     return box;
   }
-  window.qqqBearHistory = {mount, share, change, move, ticks, longShare, likeShare};
+  window.qqqBearHistory = {mount, share, change, move, ticks, longShare, likeShare, partial, staged};
 })();

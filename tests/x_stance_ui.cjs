@@ -227,6 +227,50 @@ test('weekly view: on by default once the final build has weeks, 26-week window,
   assert.equal(m.points().length, 12);
 });
 
+function staged() {                                // made-up staged weeks: hollow points, a plan gap, classification progress
+  const d = weekly(); d.weeksSource = 'STAGE';
+  d.weeksStage = {version: 'stage-x', snapshotAt: '2026-12-01T00:00:00Z', chunksImported: 7, chunksTotal: 9, labelsSha256: '0'.repeat(64)};
+  d.weeks.forEach(r => Object.assign(r, r.hours
+    ? {planned_days: 1, planned_hours: 6, incomplete_hours: 0, posts: 40, posts_to_classify: 38, posts_classified: 30, classification_failed: 3, status: 'PARTIAL', reason: null}
+    : {planned_days: 0, planned_hours: 0, incomplete_hours: 0, posts: 0, posts_to_classify: 0, posts_classified: 0, classification_failed: 0, status: null, reason: 'NOT_SAMPLED'}));
+  Object.assign(d.weeks[99], {posts_classified: 38, status: 'FULL'});
+  Object.assign(d.weeks[100], {posts_classified: 38, status: 'FULL', bull: 10, bear: 0, neutral: 12});
+  Object.assign(d.weeks[96], {hours: 5, incomplete_hours: 1, status: null, reason: 'PLAN_INCOMPLETE'});
+  return d;
+}
+
+test('staged weeks: hollow points for partial weeks, classified x/y and authors on click, staged changes marked, plan gaps break the line (zh / en)', () => {
+  const d = staged(), W = d.weeks;
+  assert.equal(W[98].hours, 0); assert.equal(W[97].status, 'PARTIAL');
+  const c = bearChart(d, {all: false}), at = i => c.points()[i - 78];
+  const dots = c.svgOf().all(e => e.tagName === 'circle');
+  assert.ok(dots.some(e => e.attrs.class === 'qb-bear qb-partial') && dots.some(e => e.attrs.class === 'qb-bear'), 'hollow and solid points');
+  assert.match(texts(c.chart).join(' '), /阶段版周线（非正式）/); assert.match(texts(c.chart).join(' '), /7\/9 块/);
+  at(97).listeners.click();
+  assert.match(c.metrics(), /已分类 30\/38 · 有效作者 \d+ · 分类失败 3/); assert.match(c.metrics(), /（阶段值）/);
+  at(100).listeners.click();
+  assert.match(c.metrics(), /看空占比 · 2026-11-020\.0%/, 'eligible authors and no bearish vote is 0 %');
+  assert.match(c.metrics(), /已分类 38\/38/);
+  assert.match(c.metrics(), /较上周-[\d.]+ 个百分点收盘价/); assert.ok(!/（阶段值）/.test(c.metrics()), 'solid after solid: a plain change');
+  at(94).listeners.click();                                 // hollow after hollow: the change is a staged value
+  assert.match(c.metrics(), /较上周[+-]?[\d.]+ 个百分点（阶段值）/);
+  at(96).listeners.click();
+  assert.match(c.metrics(), /计划页不完整（1 \/ 6 个搜索小时未完整返回）/);
+  assert.match(c.metrics(), /较上周—/);
+  at(97).listeners.click(); assert.match(c.metrics(), /较上周—/, 'the week after a missing week has no change');
+  assert.ok(c.changeSvg().all(e => e.tagName === 'rect' && /qb-staged/.test(e.attrs.class || '')).length > 0);
+  const table = c.chart.all(e => e.tagName === 'th').map(e => e.textContent);
+  assert.ok(table.includes('已分类 / 待分类帖') && table.includes('分类失败'));
+  c.buttons().find(b => b.textContent === '按月').listeners.click();
+  assert.equal(c.chart.all(e => (e.className || '').includes('qb-stage-note'))[0].hidden, true, 'the staged note is only for weeks');
+  const en = bearChart(d, {lang: 'en', all: false}); en.points()[97 - 78].listeners.click();
+  assert.match(en.metrics(), /classified 30\/38 · eligible authors \d+ · failures 3/);
+  assert.deepEqual(texts(en.chart).filter(x => han.test(x)), []);
+  const phone = bearChart(d, {mobile: true, all: false}); phone.points()[96 - 78].listeners.click();
+  assert.match(phone.metrics(), /计划页不完整/);
+  assert.equal(c.api.share(W[96], 'bear'), null, 'a week with a reason has no share even with eligible authors');
+});
+
 function mount(payload) {
   const root = new El('section'); root.dataset.url = '/x-stance.json';
   const state = new El('span');

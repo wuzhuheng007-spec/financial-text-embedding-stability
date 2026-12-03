@@ -105,3 +105,61 @@ def read(path):
         return result
     except (AttributeError, ValueError, OSError, KeyError, TypeError, OverflowError):
         return None
+
+
+STAGE_INTS = ("hours", "authors", "bull", "bear", "neutral", "unknown", "planned_days", "planned_hours", "incomplete_hours",
+              "posts", "posts_to_classify", "posts_classified", "classification_failed", "filtered_posts")
+
+
+def read_stage(path):
+    """The staged weeks of a running S1 pass (a separate file, never the final table). Every week carries FULL or PARTIAL
+    and a share, or a reason and no share; a staged week is FULL only when every post that needs a label has one."""
+    from .bear_history import STAGE_METHOD, STAGE_REASONS
+    try:
+        if path.stat().st_size > 100_000:
+            return None
+        blob = json.loads(path.read_bytes())
+        end = date.fromisoformat(blob["asOf"])
+        meta = blob["stage"]
+        if blob["method"] != STAGE_METHOD or meta["kind"] != "STAGE" or meta["status"] != "PARTIAL_NOT_FINAL":
+            return None
+        if not (type(meta["chunksImported"]) is int and type(meta["chunksTotal"]) is int and 0 < meta["chunksImported"] < meta["chunksTotal"]):
+            return None
+        info = dict(version=str(meta["version"])[:64], snapshotAt=str(meta["snapshotAt"])[:20], chunksImported=meta["chunksImported"],
+                    chunksTotal=meta["chunksTotal"], labelsSha256=str(meta["labelsSha256"])[:64])
+        if [r["week"] for r in blob["weeks"]] != weeks(end.isoformat()):
+            return None
+        rows = []
+        for r in blob["weeks"]:
+            c = {k: r[k] for k in STAGE_INTS}
+            if not all(type(v) is int and v >= 0 for v in c.values()):
+                return None
+            eligible = c["bull"] + c["bear"] + c["neutral"]
+            if eligible + c["unknown"] > c["authors"] or c["posts_classified"] > c["posts_to_classify"] or c["posts_to_classify"] > c["posts"] \
+                    or c["hours"] + c["incomplete_hours"] != c["planned_hours"] or c["classification_failed"] > c["posts_classified"]:
+                return None
+            status, reason = r["status"], r["reason"]
+            if (status is None) == (reason is None) or status not in (None, "FULL", "PARTIAL") or reason not in (None,) + STAGE_REASONS:
+                return None
+            if status and (not eligible or c["incomplete_hours"] or (status == "FULL") != (c["posts_classified"] == c["posts_to_classify"])):
+                return None                                    # a staged point needs eligible authors and complete plan pages
+            day, value, first = r["priceDate"], r["close"], date.fromisoformat(r["week"])
+            if not (day is None and value is None) and not (
+                    _price(value) and first <= date.fromisoformat(day) <= min(end, first + timedelta(days=6))):
+                return None
+            rows.append(dict(week=r["week"], **c, status=status, reason=reason, priceDate=day, close=value))
+        return dict(asOf=end.isoformat(), method=blob["method"], stage=info, weeks=rows)
+    except (AttributeError, ValueError, OSError, KeyError, TypeError, OverflowError):
+        return None
+
+
+def with_weeks(main, stage):
+    """The page's weeks: the final table's own weeks when it has valid ones; otherwise the staged weeks of the same as-of
+    day, marked as staged. The monthly panel is never taken from the staged file."""
+    if main is None:
+        return None
+    if main.get("weeks"):
+        return dict(main, weeksSource="FINAL")
+    if stage is not None and stage["asOf"] == main["asOf"]:
+        return dict(main, weeks=stage["weeks"], weeksSource="STAGE", weeksStage=stage["stage"])
+    return main

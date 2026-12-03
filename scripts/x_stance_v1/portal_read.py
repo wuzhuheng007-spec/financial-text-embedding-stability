@@ -66,10 +66,10 @@ def read_for_portal(cfg: dict, db_path: Path | None = None, *, env: dict | None 
            "data_kinds": {"live": 0, "batch": 0, "retrospective": 0},
            "limits": ["accounts in the retrieved sample only", "planned sample, not all of X", "not a prediction", "labels not validated by human review"]}
     p = Path(db_path or store.db_path())
-    from .bear_history_read import read as read_bear_history
+    from .bear_history_read import read as read_bear_history, read_stage, with_weeks
     # Monthly counts reach the page only from the private sidecar beside the store (installed atomically on the
     # persistent volume); the public tree carries no monthly figures. A missing or damaged sidecar means no panel.
-    out["bear_history"] = read_bear_history(p.parent / "qqq_bear_history.json")
+    out["bear_history"] = with_weeks(read_bear_history(p.parent / "qqq_bear_history.json"), read_stage(p.parent / "qqq_bear_history_stage.json"))
     try:
         out["collection"]["disk_free_gib"] = round(shutil.disk_usage(p.parent if p.parent.exists() else Path.cwd()).free / 2**30, 1)
     except OSError:
