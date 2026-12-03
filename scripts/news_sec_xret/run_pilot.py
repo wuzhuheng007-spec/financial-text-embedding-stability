@@ -128,7 +128,7 @@ def live_alignment(cfg, arts, cov):
             after = [a for a in arts if t in a.tickers and hi < a.available_at <= hi + timedelta(hours=18)]
             delays = sorted((a.received_at - a.published_at).total_seconds() for a in got)
             out.append({"ticker": t, "date": d.isoformat(), "cutoff_utc": hi.isoformat(), "news_status": st,
-                        "articles_in_window": len(got),
+                        "articles_in_window": len({a.key.split("#")[0] for a in got}), "versions_in_window": len(got),
                         "of_which_published_before_previous_cutoff_but_received_after": sum(a.published_at <= lo for a in got),
                         "gap_fill_or_replay_versions": sum(a.via != "stream" for a in got),
                         "median_receive_delay_s": delays[len(delays) // 2] if delays else None,

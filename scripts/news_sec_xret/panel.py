@@ -163,7 +163,8 @@ def build_rows(days: list[date], rets: dict[str, list], tickers: list[str], benc
                 row.update(sec_available=0)
             # news
             status, got = assign_news(articles, t, lo, hi, cov)
-            row.update(news_status=status, news_count=len(got) if status != "SOURCE_MISSING" else 0,
+            items = {a.key.split("#")[0] for a in got}  # an updated version of the same article is not a new article
+            row.update(news_status=status, news_count=len(items) if status != "SOURCE_MISSING" else 0,
                        news_window_lo_utc=lo.isoformat(), news_window_hi_utc=hi.isoformat(),
                        news_keys=[a.key for a in got] if status != "SOURCE_MISSING" else [],
                        news_published_at=[a.published_at.isoformat() for a in got],
