@@ -345,6 +345,57 @@ def plan_ml2(s1_units: list[dict]) -> list[dict]:
     return plan_ml(s1_units, per_month=None, queries=ML2_QUERIES, protocol=ML2_PROTOCOL, prefix="ml2")
 
 
+# Week fill (owner approval 2026-12-04 "同意补采": about USD 1.4, hard cap USD 2): the calendar weeks of the last 24 months
+# (Monday to Sunday, the weekly page's 104 weeks to the as-of day) in which S1 sampled no day get one trading day each, the
+# week's trading day with the smallest sha256(WF|day|<week>|<day>), and S1's hour rule on that day (4 regular and 2 off
+# hours by smallest sha256(WF|hour|<day>|<hh>)), main query Q_BARE only. The one S1 hour that stopped at the 10-page limit
+# in that window is searched again in four 15-minute parts, read to the end or 10 pages each. A separate ledger and cap;
+# order by sha256(WF|order|<unit>), so a stop at the cap leaves an unbiased subset. Fill weeks are marked as such on the
+# page and never enter the ten-year S1 analysis.
+WF_PROTOCOL = "qqq-x-week-fill-v1"
+WF_MAX_REQUESTS, WF_MAX_CREDITS = 1_500, 200_000
+
+
+def plan_wf(s1_units: list[dict], s1_states: dict, as_of=date(2026, 11, 29)) -> list[dict]:
+    from zoneinfo import ZoneInfo
+    from . import calendar_us as cal
+    et = ZoneInfo("America/New_York")
+    y = as_of.year * 12 + as_of.month - 1 - 23
+    start = date(y // 12, y % 12 + 1, 1)
+    mon = start + timedelta(days=(7 - start.weekday()) % 7)
+    last = as_of - timedelta(days=as_of.weekday())
+    sampled = {date.fromisoformat(u["day"]) - timedelta(days=date.fromisoformat(u["day"]).weekday())
+               for u in s1_units if u["query_id"] == "Q_BARE"}
+    units = []
+    def unit(d, h, kind, since, until, uid, part=None):
+        return {"slice_id": f"{d.isoformat()}:{h:02d}" + (f":{part}" if part else ""), "month": d.isoformat()[:7], "day": d.isoformat(),
+                "hour_et": h, "session": kind, "since_time": since, "until_time": until, "unit_id": uid, "query_id": "Q_BARE",
+                "query": f"{QUERIES['Q_BARE']} since_time:{since} until_time:{until}"}
+    w = mon
+    while w <= last:
+        if w not in sampled:
+            days = [d for d in cal.trading_days(w, w + timedelta(days=7)) if w <= d <= min(as_of, w + timedelta(days=6))]
+            if days:
+                wk = w.isoformat()
+                d = min(days, key=lambda d: _h(f"{WF_PROTOCOL}|day|{wk}|{d.isoformat()}"))
+                close = cal.close_time_et(d).hour
+                reg = list(range(9, close)); off = [h for h in range(24) if h not in reg]
+                key = lambda h: _h(f"{WF_PROTOCOL}|hour|{d.isoformat()}|{h:02d}")
+                pick = [(h, "REGULAR") for h in sorted(reg, key=key)[:S1_REGULAR]] + [(h, "OFF") for h in sorted(off, key=key)[:S1_OFF]]
+                for h, kind in sorted(pick):
+                    a = datetime.combine(d, dtime(0, 0), et) + timedelta(hours=h)
+                    units.append(unit(d, h, kind, int(a.timestamp()), int(a.timestamp()) + 3600, f"wf:{d.isoformat()}:{h:02d}:Q_BARE"))
+        w += timedelta(days=7)
+    for u in s1_units:                                      # an S1 main-query hour of the window cut at the page limit
+        if u["query_id"] == "Q_BARE" and start.isoformat() <= u["day"] <= as_of.isoformat() and s1_states.get(u["unit_id"]) == "TRUNCATED":
+            d = date.fromisoformat(u["day"])
+            for q in range(4):
+                s = u["since_time"] + 900 * q
+                units.append(unit(d, u["hour_et"], u["session"], s, s + 900, f"wf:{u['slice_id']}:p{q}:Q_BARE", part=f"p{q}") | {"refills": u["unit_id"]})
+    units.sort(key=lambda u: _h(f"{WF_PROTOCOL}|order|{u['unit_id']}"))
+    return units
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -353,10 +404,16 @@ def main(argv=None):
     ps = sub.add_parser("plan-s1"); ps.add_argument("out")
     pm = sub.add_parser("plan-ml"); pm.add_argument("--s1-plan", required=True); pm.add_argument("out")
     pm2 = sub.add_parser("plan-ml2"); pm2.add_argument("--s1-plan", required=True); pm2.add_argument("out")
+    pw = sub.add_parser("plan-wf"); pw.add_argument("--s1-plan", required=True); pw.add_argument("--s1-ledger", required=True); pw.add_argument("out")
     ro = sub.add_parser("reopen"); ro.add_argument("--out", required=True); ro.add_argument("--unit", required=True); ro.add_argument("--reason", required=True)
     r = sub.add_parser("run"); r.add_argument("--plan", required=True); r.add_argument("--out", required=True); r.add_argument("--cutoff-utc", required=True)
-    r.add_argument("--plan-name", default="main", choices=["main", "cal", "s1", "ml", "ml2"])
+    r.add_argument("--plan-name", default="main", choices=["main", "cal", "s1", "ml", "ml2", "wf"])
     a = ap.parse_args(argv)
+    if a.cmd == "plan-wf":
+        with sqlite3.connect(Path(a.s1_ledger).resolve().as_uri() + "?mode=ro", uri=True) as db:
+            st = dict(db.execute("SELECT unit_id,status FROM probe_units"))
+        u = plan_wf(json.loads(Path(a.s1_plan).read_text(encoding="utf-8")), st); Path(a.out).write_text(json.dumps(u, indent=1), encoding="utf-8")
+        print(json.dumps({"units": len(u), "sha256": _h(json.dumps(u, sort_keys=True))})); return
     if a.cmd in ("plan-ml", "plan-ml2"):
         u = (plan_ml if a.cmd == "plan-ml" else plan_ml2)(json.loads(Path(a.s1_plan).read_text(encoding="utf-8"))); Path(a.out).write_text(json.dumps(u, indent=1, ensure_ascii=False), encoding="utf-8")
         print(json.dumps({"units": len(u), "sha256": _h(json.dumps(u, sort_keys=True))})); return
@@ -372,13 +429,14 @@ def main(argv=None):
     t = P.UrllibTransport(key, min_interval=MIN_INTERVAL)
     units = json.loads(Path(a.plan).read_text(encoding="utf-8"))
     cut = datetime.fromisoformat(a.cutoff_utc.replace("Z", "+00:00"))
-    if a.plan_name in ("s1", "ml", "ml2"):  # S1 and the language runs each have their own ledger and whole-ledger cap
+    if a.plan_name in ("s1", "ml", "ml2", "wf"):  # S1 and the language runs each have their own ledger and whole-ledger cap
         if (Path(a.out) / "probe_ledger.sqlite3").exists() and _open(Path(a.out)).execute(
                 "SELECT COUNT(*) FROM probe_requests WHERE plan!=?", (a.plan_name,)).fetchone()[0]:
             raise SystemExit(f"refused: {a.plan_name} must use its own ledger")
         caps = {"s1": {"max_requests": S1_MAX_REQUESTS, "max_credits": S1_MAX_CREDITS},
                 "ml": {"max_requests": ML_MAX_REQUESTS, "max_credits": ML_MAX_CREDITS},
-                "ml2": {"max_requests": ML2_MAX_REQUESTS, "max_credits": ML2_MAX_CREDITS}}[a.plan_name]
+                "ml2": {"max_requests": ML2_MAX_REQUESTS, "max_credits": ML2_MAX_CREDITS},
+                "wf": {"max_requests": WF_MAX_REQUESTS, "max_credits": WF_MAX_CREDITS}}[a.plan_name]
     else:
         caps = {"plan_max_requests": CAL_MAX_REQUESTS, "plan_max_credits": CAL_MAX_CREDITS} if a.plan_name == "cal" else {}
     print(json.dumps(run(units, Path(a.out), t, cut, schema_error=P.page_schema_error, http_error=P.ProviderHTTPError,
