@@ -91,6 +91,7 @@ class NewsJsonTests(TestCase):
     def test_dashboard_has_news_mounts(self):
         self.client.force_login(self.owner)
         html = self.client.get(reverse("dashboard")).content.decode()
-        for needle in ('id="nv"', 'id="ov-news2"', 'id="news-src-card"', "news_v20.js", 'data-scope="watch"'):
+        for needle in ('id="nv"', 'id="ov-news2"', 'id="news-src-card"', 'data-scope="watch"'):
             self.assertIn(needle, html)
+        self.assertRegex(html, r"core/news_v20(\.[0-9a-f]{8,})?\.js")   # the image serves it under a hashed name (manifest storage)
         self.assertNotIn("Benzinga Newsdesk", html)  # no demo data in the page
