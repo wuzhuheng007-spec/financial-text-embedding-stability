@@ -719,3 +719,22 @@ test('the translation catalog has no key defined twice (a later copy silently wi
   });
   assert.deepStrictEqual(dups, []);
 });
+
+test('final weekly build: the header and the "apart" note follow the grouping, never the old monthly-sample wording (zh / en)', () => {
+  for (const lang of ['zh', 'en']) {
+    const d = weekly(), c = bearChart(d, {lang, all: false});
+    const one = cls => c.chart.all(e => e.className === cls)[0].textContent;
+    const btn = label => c.buttons().find(b => b.textContent === label);
+    const zh = lang === 'zh';
+    assert.match(one('qb-desc'), zh ? /^近 104 个自然周/ : /^Last 104 calendar weeks/, 'weekly view, final build');
+    assert.match(one('qb-apart'), zh ? /近两年按周统计/ : /two-year weekly series/);
+    assert.ok(!/16 位作者|月度抽样|16 authors|monthly sample/.test(one('qb-desc') + one('qb-apart')));
+    btn(zh ? '按月' : 'Monthly').listeners.click();
+    assert.match(one('qb-desc'), zh ? /^近 24 个自然月 · S1 完整查询小时/ : /^Last 24 calendar months · complete S1/);
+    assert.match(one('qb-apart'), zh ? /近两年按月统计/ : /two-year monthly series/);
+    btn(zh ? '按周' : 'Weekly').listeners.click();
+    assert.match(one('qb-desc'), zh ? /^近 104 个自然周/ : /^Last 104 calendar weeks/);
+  }
+  const s = bearChart(JSON.parse(JSON.stringify(SYNTH)), {all: false});           // the old monthly sample keeps its own wording
+  assert.match(s.chart.all(e => e.className === 'qb-apart')[0].textContent, /近两年月度抽样/);
+});

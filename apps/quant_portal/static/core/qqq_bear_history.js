@@ -93,11 +93,16 @@
           'Last 24 calendar months · 16 authors drawn per month, one post each, read by Codex from the text · bearish share = bearish / (bullish + bearish + neutral)')
       : t('近 24 个自然月 · S1 完整查询小时 · 每位作者按该期有效帖子投一票，同票为中性 · 看空占比 = 看空 /（看多 + 看空 + 中性）',
           'Last 24 calendar months · complete S1 search hours · one vote per author from that period\'s valid posts, ties neutral · bearish share = bearish / (bullish + bearish + neutral)'));
-    const monthDesc = desc.textContent;              // the staged weeks follow the full S1 method, not the monthly sample's
+    const monthDesc = desc.textContent;              // weeks (staged or final) follow the full S1 method, never the monthly sample's
     const weekDesc = t('近 104 个自然周（周一至周日） · S1 完整查询小时 · 每位作者按该周已分类有效帖子的多数方向投一票，同票为中性 · 看空占比 = 看空 /（看多 + 看空 + 中性）',
       'Last 104 calendar weeks (Monday to Sunday) · complete S1 search hours · one vote per author from that week’s classified valid posts, ties neutral · bearish share = bearish / (bullish + bearish + neutral)');
-    const apart = el('p', 'qb-apart', t('这是“近两年月度抽样”，与下方“近期每三交易日分组”的样本和口径不同：两处的数值不能连成一条线，也不能相减。',
-      'This two-year sample and the recent three-session groups below come from different samples and rules: their values cannot be joined into one line or subtracted.'));
+    // the note naming what this panel is follows the grouping: the weekly view and the full monthly build are not the old monthly sample
+    const apartText = () => {
+      const what = gran === 'week' ? t('近两年按周统计', 'two-year weekly series') : sampled ? t('近两年月度抽样', 'two-year monthly sample') : t('近两年按月统计', 'two-year monthly series');
+      return t(`这是“${what}”，与下方“近期每三交易日分组”的样本和口径不同：两处的数值不能连成一条线，也不能相减。`,
+        `This ${what} and the recent three-session groups below come from different samples and rules: their values cannot be joined into one line or subtracted.`);
+    };
+    const apart = el('p', 'qb-apart', '');
 
     // controls: period size, window length, selected period, bullish overlay
     const tools = el('div', 'qb-tools');
@@ -197,7 +202,8 @@
       for (const k in granButtons) granButtons[k].setAttribute('aria-pressed', String(k === gran));
       weekNote.hidden = weekly && gran === 'month';
       stageNote.hidden = !stage || gran !== 'week';
-      desc.textContent = stage && gran === 'week' ? weekDesc : monthDesc;
+      desc.textContent = gran === 'week' ? weekDesc : monthDesc;
+      apart.textContent = apartText();
       period.textContent = `${nameOf(0)} — ${nameOf(rows.length - 1)} · ` + t(`数据截至 ${asOf}`, `data through ${asOf}`);
       changeCard.name.textContent = t(`看空占比${g.prev} · 个百分点`, `Change in bearish share, ${g.prev.toLowerCase()} · percentage points`);
       spanPick.replaceChildren();
