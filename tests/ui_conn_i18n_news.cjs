@@ -116,10 +116,33 @@ function strings(src) {
   }
   return res;
 }
+// A file that carries its own pairs, t('中文', 'English') (qqq_bear_history.js), renders English without the catalog:
+// a Chinese literal followed only by a comma and an English literal is such a pair and has its English rendering.
+function pairedChinese(src) {
+  const lits = []; let i = 0;
+  while (i < src.length) {
+    const c = src[i];
+    if (c === "'" || c === '"' || c === '`') {
+      let j = i + 1;
+      while (j < src.length && src[j] !== c) j += src[j] === BS ? 2 : 1;
+      lits.push({s: src.slice(i + 1, j), a: i, b: j + 1}); i = j + 1;
+    } else i++;
+  }
+  const out = new Set();
+  for (let k = 0; k + 1 < lits.length; k++)
+    if (han.test(lits[k].s) && !han.test(lits[k + 1].s) && /^\s*,\s*$/.test(src.slice(lits[k].b, lits[k + 1].a))) {
+      out.add(lits[k].s.trim());
+      for (const inner of strings(lits[k].s.replace(/^/, '`') + '`').slice(1)) out.add(inner.trim());   // its ${ } pieces belong to the pair too
+    }
+  return out;
+}
 function uiLiterals() {
   const out = new Map(), add = (s, f) => { s = s.trim(); if (s && han.test(s)) out.set(s, f); };
-  for (const f of fs.readdirSync(core).filter(f => f.endsWith('.js') && f !== 'i18n_v15.js'))
-    for (const s of strings(stripComments(fs.readFileSync(path.join(core, f), 'utf8')))) add(s, f);
+  for (const f of fs.readdirSync(core).filter(f => f.endsWith('.js') && f !== 'i18n_v15.js')) {
+    const src = stripComments(fs.readFileSync(path.join(core, f), 'utf8'));
+    const paired = f === 'qqq_bear_history.js' ? pairedChinese(src) : new Set();
+    for (const s of strings(src)) if (!paired.has(s.trim())) add(s, f);
+  }
   const templates = [];                                                 // every template directory (core, registration, ...), not only core
   (function walk(dir, rel) { for (const e of fs.readdirSync(dir, {withFileTypes: true})) { if (e.isDirectory()) walk(path.join(dir, e.name), rel + e.name + '/'); else if (e.name.endsWith('.html')) templates.push(rel + e.name); } })(tpl, '');
   for (const f of templates) {

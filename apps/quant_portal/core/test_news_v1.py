@@ -64,6 +64,14 @@ class NewsJsonTests(TestCase):
         c = self.get()["connection"]
         self.assertEqual((c["kind"], c["label"]), ("idle", "新闻源已连接，尚未观察到新消息"))
 
+    def test_refused_access_says_collection_is_paused_and_needs_a_person(self):
+        db = self.store.connect()
+        self.store.set_state(db, "benzinga_stream", "FORBIDDEN")
+        db.close()
+        c = self.get()["connection"]
+        self.assertEqual(c["kind"], "down")
+        self.assertIn("403", c["label"]); self.assertIn("采集已暂停", c["label"])
+
     def test_receiving_relevance_and_stale_heartbeat(self):
         db = self.store.connect()
         self.store.apply(db, self.item("1", ["NVDA", "AMD"]), provider="benzinga_stream", via="stream", received_at=_iso(datetime.now(timezone.utc)))

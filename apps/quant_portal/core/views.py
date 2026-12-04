@@ -919,6 +919,13 @@ _ETF_WATCH = {"TQQQ", "QQQ", "SOXX", "SPY"}
 
 
 @login_required
+NEWS_ERROR_LABELS = {                              # collector states that stop collection until a person acts
+    "FORBIDDEN": "新闻源拒绝访问（403），采集已暂停，需检查授权或订阅",
+    "AUTH_FAILED": "新闻源认证失败（401），采集已暂停，需检查密钥",
+    "RATE_LIMITED": "新闻源限流（429），采集暂停",
+}
+
+
 def news_json(request):
     if not settings.PERSONAL_MODE or request.user.username != settings.PERSONAL_FEED_OWNER_USERNAME:
         raise Http404("News unavailable")
@@ -974,6 +981,8 @@ def news_json(request):
             label, kind = "新闻采集已停止", "down"
         elif st == "NOT_CONFIGURED":
             label, kind = "新闻源未配置", "off"
+        elif st in NEWS_ERROR_LABELS:              # the collector does not retry these; a person has to act
+            label, kind = NEWS_ERROR_LABELS[st], "down"
         else:
             label, kind = f"新闻源异常（{st}）", "down"
     data["connection"] = {"label": label, "kind": kind, "provider": prov["provider"] if prov else None}

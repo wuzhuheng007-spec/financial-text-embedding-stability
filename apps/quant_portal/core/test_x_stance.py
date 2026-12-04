@@ -79,7 +79,8 @@ class XStanceJsonTests(TestCase):
     def test_dashboard_carries_the_panel_and_its_script(self):
         self.client.force_login(self.owner)
         html = self.client.get(reverse("dashboard")).content.decode()
-        self.assertIn('id="x-stance"', html); self.assertIn("core/x_stance_v1.js", html)
+        self.assertIn('id="x-stance"', html)
+        self.assertRegex(html, r"core/x_stance_v1(\.[0-9a-f]{8,})?\.js")   # the image serves it under a hashed name (manifest storage)
         self.assertIn('data-xtab="authors"', html); self.assertIn('data-xpanel="authors"', html); self.assertIn(reverse("x_stance_watch"), html)
         for tab in ("settings", "daily", "views", "history"):
             self.assertIn(f'data-xtab="{tab}"', html)

@@ -505,7 +505,8 @@ test('watched authors: list, ambiguous author, switches and the three panels wit
   const links = ui.panel('authors').all(e => e.tagName === 'a');
   assert.deepStrictEqual(links.map(a => a.href), ['https://x.com/Synth_One', 'https://x.com/Synth_Two', 'https://x.com/Synth_Three']);     // the ambiguous author has no link to open
   const marked = ui.panel('authors').all(e => e.attrs.translate === 'no').map(e => e.textContent.trim());
-  for (const need of ['作者甲', '@Synth_One', 'AmbigCandidate', 'AmbigCandidat', '总榜']) assert.ok(marked.includes(need), need);        // names, handles and list names are data
+  for (const need of ['作者甲', '@Synth_One', 'AmbigCandidate', 'AmbigCandidat']) assert.ok(marked.includes(need), need);        // names and handles are data
+  assert.ok(!marked.includes('总榜') && ui.panel('authors').all(e => e.textContent === '总榜').length > 0, 'a ranking list name is translatable (2026-12-04: the English page names the known lists)');
   assert.ok(ui.panel('authors').all(e => (e.className || '').includes('tag-dim') && e.textContent === '口罩哥').length === 1);             // the alias is shown with its author
   const off = ui.panel('authors').all(e => e.tagName === 'button' && e.textContent === '已停用')[0];
   off.listeners.click();

@@ -164,7 +164,8 @@
       const box = h('span'); box.append(h('span', null, '图片上的写法'), data(` ${a.handle_text_in_image || '—'} `), h('span', null, '候选写法'), data(` ${a.handle_candidates.map(c => c.handle).join(' / ') || '—'}`)); return box; };
     const toggle = a => { const t = h('button', `tag ${a.enabled ? '' : 'tag-dim xs-off'}`, a.enabled ? '监测中' : '已停用'); t.type = 'button'; t.setAttribute('aria-pressed', String(a.enabled));
       t.addEventListener('click', () => sendWatch(a.watch_id, !a.enabled, msg)); return t; };
-    const lists = a => { const n = h('span', null, a.source_lists.join(' · ')); n.setAttribute('translate', 'no'); return n; };
+    // Each list name is its own node so the English page can name the known ranking lists; an unknown name stays as written
+    const lists = a => { const n = h('span'); a.source_lists.forEach((x, i) => { if (i) n.append(h('span', null, ' · ')); n.append(h('span', null, x)); }); return n; };
     const tbl = table(['作者', '用户名', '来源', '调度优先级', '身份状态', '最近采集结果', '最近发帖时间（UTC）', '已存帖子', '监测'], w.authors.map(a =>
       [name(a), handle(a), lists(a), a.scheduling_priority, IDENT[a.identity_status] || a.identity_status, avail(a, gate), data(a.last_post_created_at_utc), a.stored_posts, toggle(a)]));
     const out = [sum, bud, tbl, msg, h('p', 'fine-print', '调度优先级只决定查询的先后，不是统计权重；上榜不会自动获得权重。')];

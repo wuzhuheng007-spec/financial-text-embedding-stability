@@ -23,7 +23,9 @@
   let data = null, shown = new Set(), pending = 0, selected = store.get('quant.news.selected');
   const filter = {scope: store.get('quant.news.scope') || 'watch', symbol: store.get('quant.news.symbol') || ''};
 
-  function stripHtml(s) { const d = document.createElement('div'); d.innerHTML = s || ''; return (d.textContent || '').trim(); }
+  function stripHtml(s) { const d = document.createElement('div'); d.innerHTML = s || ''; return tidy(d.textContent || ''); }
+  // Vendor bodies carry runs of empty lines (empty paragraphs, spacer divs); keep at most one blank line between paragraphs.
+  function tidy(t) { return t.replace(/\u00a0/g, ' ').replace(/[ \t]+$/gm, '').replace(/^[ \t]+/gm, '').replace(/\n{3,}/g, '\n\n').trim(); }
   function filtered() {
     let items = (data?.items || []).filter(i => !i.deleted);
     if (filter.scope === 'watch') items = items.filter(i => i.relevance?.direct_watch?.length);
@@ -42,6 +44,9 @@
     if (c.kind === 'ok') return null;  // a working source needs no status line
     const row = h('div', `compact-empty nv-state nv-${c.kind}`);
     row.append(h('span', null, c.label));
+    // When collection has stopped, say how old the newest article is, so a stale list is not read as current news
+    const newest = (data?.items || []).map(i => Date.parse(i.first_seen_at || i.provider_created_at || '')).filter(Number.isFinite).sort((a, b) => b - a)[0];
+    if (c.kind === 'down' && newest) row.append(h('span', 'num muted', `最近一条 ${fmt.format(newest)}`));
     if (c.kind !== 'ok') { const a = h('a', 'button button-outline', c.kind === 'off' ? '连接新闻源' : '查看数据源'); a.href = '#settings/sources'; row.append(a); }
     return row;
   }

@@ -38,7 +38,7 @@ test('the one-year chart loads daily closes on their trading dates', async () =>
   h.api.chart.sym = 'QQQ';
   h.api.chart.range = '1y';
   const pending = h.api.loadChart(true);
-  assert.match(h.requests[0].url, /symbol=QQQ&session=ALL&range=1y$/);
+  assert.match(h.requests[0].url, /symbol=QQQ&session=ALL&range=1y&lite=1$/);
   h.reply(0, {bars: [{date: '2025-11-24', close: 100}, {date: '2026-11-23', close: 125}]});
   await pending;
   assert.equal(h.api.chart.range, '1y');

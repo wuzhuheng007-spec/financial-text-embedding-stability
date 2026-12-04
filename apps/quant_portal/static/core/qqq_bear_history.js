@@ -123,8 +123,11 @@
     likeLabel.append(likeBox, document.createTextNode(t(' 叠加点赞加权看空占比', ' Overlay like-weighted bearish share')));
     tools.append(granBox, spanLabel, pickLabel, compare, ...(finalExtras ? [longLabel, likeLabel] : []));
     const stageNote = el('p', 'qb-note qb-stage-note', stage
-      ? t(`阶段版周线（非正式）：S1 分类仍在进行，快照 ${stage.snapshotAt.replace('T', ' ').replace('Z', ' UTC')}，已导入 ${stage.chunksImported}/${stage.chunksTotal} 块。实心点 = 本周计划页和分类都已完整；空心点 = 计划页完整、部分帖子已分类，未分类的帖子不计入任何方向；分类失败单独计数，不算中性。涉及空心点的“较上周”是阶段值。` + (stage.fill ? '标“补抽”的周来自另行补采（每个原先未抽样的周补 1 天 6 个小时，同一查询），只用于网页周线，不进入十年实验。' : '') + `正式周表通过校验后自动替换本版。`,
-          `Staged weekly line (not final): S1 classification is still running; snapshot ${stage.snapshotAt.replace('T', ' ').replace('Z', ' UTC')}, ${stage.chunksImported}/${stage.chunksTotal} chunks imported. Solid dot = the week's plan pages and classification are complete; hollow dot = plan pages complete and some posts classified; unclassified posts count for no direction; classification failures are counted apart, never as neutral. A week-over-week change involving a hollow dot is a staged value. ` + (stage.fill ? 'Weeks marked "fill" come from a separate top-up collection (1 day, 6 hours of the same query for each week S1 did not sample); they are used only for this page, never in the ten-year experiment. ' : '') + `The final weekly table replaces this once it passes validation.`)
+      ? t(`阶段版周线（非正式）：S1 分类仍在进行，快照 ${stage.snapshotAt.replace('T', ' ').replace('Z', ' UTC')}，已导入 ${stage.chunksImported}/${stage.chunksTotal} 块。实心点 = 本周计划页和分类都已完整；空心点 = 计划页完整、部分帖子已分类，未分类的帖子不计入任何方向；分类失败单独计数，不算中性。涉及空心点的“较上周”是阶段值。`,
+          `Staged weekly line (not final): S1 classification is still running; snapshot ${stage.snapshotAt.replace('T', ' ').replace('Z', ' UTC')}, ${stage.chunksImported}/${stage.chunksTotal} chunks imported. Solid dot = the week's plan pages and classification are complete; hollow dot = plan pages complete and some posts classified; unclassified posts count for no direction; classification failures are counted apart, never as neutral. A week-over-week change involving a hollow dot is a staged value. `)
+        + (stage.fill ? t('标“补抽”的周来自另行补采（每个原先未抽样的周补 1 天 6 个小时，同一查询），只用于网页周线，不进入十年实验。',
+          'Weeks marked "fill" come from a separate top-up collection (1 day, 6 hours of the same query for each week S1 did not sample); they are used only for this page, never in the ten-year experiment. ') : '')
+        + t('正式周表通过校验后自动替换本版。', 'The final weekly table replaces this once it passes validation.')
       : '');
     stageNote.hidden = true;
     const weekNote = el('p', 'qb-note', weekly
@@ -205,7 +208,7 @@
       pick.replaceChildren();
       rows.forEach((_, i) => { const o = el('option', '', nameOf(i)); o.value = String(i); pick.append(o); });
       const table = el('table', 'qb-table'), hr = table.createTHead().insertRow();
-      [t(gran === 'week' ? '周（周一）' : '月份', gran === 'week' ? 'Week (Monday)' : 'Month'), t('搜索小时', 'Search hours'), t('看空', 'Bearish'), t('看多', 'Bullish'),
+      [gran === 'week' ? t('周（周一）', 'Week (Monday)') : t('月份', 'Month'), t('搜索小时', 'Search hours'), t('看空', 'Bearish'), t('看多', 'Bullish'),
        t('中性', 'Neutral'), t('排除', 'Excluded'), t('有效作者', 'Eligible'), t('看空占比', 'Bearish share'), g.prev, t('收盘日', 'Close date'),
        t('收盘价 USD', 'Close USD'), t('收盘涨跌', 'Close move'),
        ...(stage && gran === 'week' ? [t('状态', 'State'), t('已分类 / 待分类帖', 'Posts classified / to classify'), t('分类失败', 'Classification failures')] : [])].forEach(v => hr.append(el('th', '', v)));
@@ -361,8 +364,8 @@
       const ratio = add(t('看空人数 / 有效作者数', 'Bearish / eligible authors'), `${r.bear} / ${n}`);
       if (n > 0 && n < 5) ratio.append(el('small', 'qb-thin-note', t('样本极小', 'tiny sample')));   // 1 / 1 is 100 %, but from one author
       if (gran === 'week' && r.posts_to_classify != null && r.planned_hours)
-        add(t('分类进度', 'Classification'), t(`已分类 ${r.posts_classified}/${r.posts_to_classify} · 有效作者 ${n}` + (r.classification_failed ? ` · 分类失败 ${r.classification_failed}` : ''),
-          `classified ${r.posts_classified}/${r.posts_to_classify} · eligible authors ${n}` + (r.classification_failed ? ` · failures ${r.classification_failed}` : '')));
+        add(t('分类进度', 'Classification'), t(`已分类 ${r.posts_classified}/${r.posts_to_classify} · 有效作者 ${n}`, `classified ${r.posts_classified}/${r.posts_to_classify} · eligible authors ${n}`)
+          + (r.classification_failed ? t(` · 分类失败 ${r.classification_failed}`, ` · failures ${r.classification_failed}`) : ''));
       if (gran === 'week' && r.planned_hours != null)
         note(add(t('本周抽样', 'Sampled this week'), r.planned_hours ? t(`${r.planned_days} 天 · ${r.planned_hours} 小时`, `${r.planned_days} d · ${r.planned_hours} h`) : t('未抽样', 'not sampled')),
           filled(r), t('补抽', 'fill'));

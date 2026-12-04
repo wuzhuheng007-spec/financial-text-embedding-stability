@@ -36,3 +36,26 @@
 .qb-metrics strong.qb-long{white-space:normal;overflow-wrap:anywhere;font-size:15px;line-height:1.35}
 .qb-gap{fill:#6f8199}
 @media(max-width:620px){.qb-metrics strong{white-space:normal;overflow-wrap:anywhere}}
+/* Fit the panel to the site (2026-12-04 UI pass): the site font and a heading in scale with the other sections; in the
+   light theme the panel follows the theme instead of staying a dark block. Series colours keep their meaning. */
+.qb-panel{font-family:var(--font,system-ui,sans-serif);font-size:14px;background:var(--card,#141c2a);border-color:var(--line-2,#303b4c)}
+.qb-head h3{font-size:clamp(17px,2.2vw,21px)}
+:root[data-theme=light] .qb-panel{color:var(--text);color-scheme:light}
+:root[data-theme=light] .qb-period,:root[data-theme=light] .qb-desc,:root[data-theme=light] .qb-axis,:root[data-theme=light] .qb-metrics small,
+:root[data-theme=light] .qb-method,:root[data-theme=light] .qb-legend,:root[data-theme=light] .qb-apart,:root[data-theme=light] .qb-note,
+:root[data-theme=light] .qb-hint,:root[data-theme=light] .qb-brush-text,:root[data-theme=light] .qb-cap{color:var(--text-2)}
+:root[data-theme=light] .qb-axis{fill:var(--text-2)}
+:root[data-theme=light] .qb-apart{background:var(--card-2);border-left-color:#d4432f}
+:root[data-theme=light] .qb-tools select,:root[data-theme=light] .qb-segbtn,:root[data-theme=light] .qb-nav{background:var(--card-2);color:var(--text);border-color:var(--line-2)}
+:root[data-theme=light] .qb-seg,:root[data-theme=light] .qb-segbtn+.qb-segbtn{border-color:var(--line-2)}
+:root[data-theme=light] .qb-segbtn[aria-pressed="true"]{background:var(--text);color:var(--card)}
+:root[data-theme=light] .qb-brush,:root[data-theme=light] .qb-card{background:var(--card-2);border-color:var(--line-2)}
+:root[data-theme=light] .qb-brush-shade{fill:#c9d5e3}
+:root[data-theme=light] .qb-brush-frame{fill:rgba(8,145,178,.08);stroke:var(--accent)}:root[data-theme=light] .qb-brush-edge{fill:var(--accent)}
+:root[data-theme=light] .qb-grid{stroke:var(--line)}:root[data-theme=light] .qb-zero{stroke:var(--text-3)}
+:root[data-theme=light] .qb-price{stroke:#33475f;fill:#33475f}:root[data-theme=light] .qb-cursor,:root[data-theme=light] .qb-hit:focus-visible{stroke:#33475f}
+:root[data-theme=light] .qb-table th,:root[data-theme=light] .qb-table td{border-bottom-color:var(--line)}
+:root[data-theme=light] .qb-hot{color:#c2362a}:root[data-theme=light] .qb-metrics .qb-thin-note{color:#b7791f}
+:root[data-theme=light] .qb-bear.qb-partial{fill:var(--card-2)}:root[data-theme=light] .qb-staged{stroke:#33475f}
+:root[data-theme=light] .qb-gap{fill:var(--text-3)}:root[data-theme=light] .qb-recent-point{stroke:var(--card)}
+:root[data-theme=light] .qb-bull{stroke:#2f8f72;fill:#2f8f72}:root[data-theme=light] .qb-long{stroke:#b7871d;fill:#b7871d}

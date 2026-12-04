@@ -99,6 +99,16 @@
     "新闻源未连接": "News source not connected",
     "连接新闻源": "Connect a news source",
     "查看数据源": "View data sources",
+    "新闻源拒绝访问（403），采集已暂停，需检查授权或订阅": "News source refused access (403); collection paused; check the authorization or subscription",
+    "新闻源认证失败（401），采集已暂停，需检查密钥": "News source authentication failed (401); collection paused; check the key",
+    "新闻源限流（429），采集暂停": "News source rate-limited (429); collection paused",
+    "数据截至（最新申报日）": "Data through (latest filing date)",
+    "总榜": "Overall list",
+    "口碑榜": "Reputation list",
+    "互动榜": "Engagement list",
+    "纯美股榜": "US-stocks list",
+    "新锐榜": "Rising list",
+    "用户指定主页": "Added by you",
     "查看设置": "View settings",
     "暂无新闻": "No news yet",
     "当前筛选没有匹配的新闻": "No news matches the current filters",
@@ -1786,6 +1796,11 @@
   // Whole-sentence templates. Captures keep numbers, hashes, symbols and dates literal; captured words go through translate().
   const patterns = [
     [/^完成于 (.+)$/, (_, at) => `finished ${at}`],
+    [/^最近一条 (.+)$/, (_, at) => `newest article ${at}`],
+    [/^批次 (\S+)$/, (_, b) => `batch ${b}`],                       // parts of a status line split at " · "
+    [/^代码 ([0-9a-f]{7,40})$/, (_, c) => `code ${c}`],               // a code revision, not a ticker symbol
+    [/^数据 (.+?) – (.+?)(?: · 按图宽显示 (\d+) \/ (\d+) 个报价)?(?: · (\d+) 段)?$/,
+      (_, a, b, n, m, s) => `Data ${a} – ${b}` + (n ? ` · ${n} of ${m} quotes shown at chart width` : '') + (s ? ` · ${s} segments` : '')],
     [/^(.+?)（(.+?) 个单元）$/, (_, day, n) => `${day} (${n} units)`],
     [/^SEC 未提供（(.+)）$/, (_, why) => `Not provided by SEC (${translate(why)})`],
     [/^近\s?(\d+)\s?天公告 (\d+) 条 · 补充历史报告 (\d+) 条$/, (_, days, a, b) => `${a} filings in the last ${days} days · ${b} supplementary historical reports`],
