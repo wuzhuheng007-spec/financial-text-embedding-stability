@@ -177,6 +177,28 @@ def author_votes(groups):
 
 WEEK_REASONS = ("NOT_SAMPLED", "NOT_COLLECTED", "NO_ELIGIBLE_AUTHOR", "CLASSIFICATION_PENDING")
 
+MAX_SIDECAR_BYTES = 100_000          # the portal reader and the page refuse a larger file; the writer checks the same bound
+
+
+class SidecarTooLarge(ValueError):
+    pass
+
+
+def publish_json(obj, output):
+    """Write a sidecar the reader will accept: compact UTF-8 with no newline translation (text mode on Windows turned an
+    indented table into CRLF lines and pushed the 104-week final table past the bound), refused before anything is
+    replaced when it is still over MAX_SIDECAR_BYTES, then swapped in atomically. Returns the byte count."""
+    import tempfile
+    data = json.dumps(obj, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    if len(data) > MAX_SIDECAR_BYTES:
+        raise SidecarTooLarge(f"SIDECAR_TOO_LARGE bytes={len(data)} max={MAX_SIDECAR_BYTES}")
+    output = Path(output)
+    with tempfile.NamedTemporaryFile("wb", dir=output.parent, delete=False) as f:
+        f.write(data)
+        tmp = f.name
+    os.replace(tmp, output)
+    return len(data)
+
 
 def week_reason(cov, counts=None, pending=False):
     """Why a week has no share, or None when it has one. S1 searches a few sampled days a month, so most gaps are weeks
@@ -431,11 +453,7 @@ def write_stage(args):
         fl = getattr(args, "fill_labels", None)
         meta["fill"] = dict(protocol="qqq-x-week-fill-v1", planSha256=_sha(args.fill_plan),
                             ledgerSha256=_sha(args.fill_snapshot / "probe_ledger.sqlite3"), labelsSha256=fl and _sha(fl))
-    import tempfile
-    with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=args.output.parent, delete=False) as f:
-        json.dump(dict(asOf=args.as_of, method=STAGE_METHOD, stage=meta, weeks=rows), f, indent=1)
-        tmp = f.name
-    os.replace(tmp, args.output)
+    publish_json(dict(asOf=args.as_of, method=STAGE_METHOD, stage=meta, weeks=rows), args.output)
     print(json.dumps(dict(weeks=len(rows), **Counter(r["status"] or r["reason"] for r in rows)), indent=1))
 
 
@@ -493,12 +511,8 @@ def build(args):
             extra["weeks"].append(dict(week=w, **cov, **{s: c[s] for s in ("bull","bear","neutral","unknown")},
                                        reason=week_reason(cov, c), priceDate=last, close=quotes.get(last)))
     latest = sorted(day for day in quotes if day <= args.as_of)[-90:]
-    import tempfile
-    with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=args.output.parent, delete=False) as f:
-        json.dump(dict(asOf=args.as_of, method=method, months=result, **extra, **getattr(args, "filter_meta", {}),
-                       displayCloses={d: quotes[d] for d in latest if d <= args.as_of}), f, indent=2)
-        tmp = f.name
-    os.replace(tmp, args.output)
+    publish_json(dict(asOf=args.as_of, method=method, months=result, **extra, **getattr(args, "filter_meta", {}),
+                      displayCloses={d: quotes[d] for d in latest if d <= args.as_of}), args.output)
 
 
 if __name__ == "__main__":

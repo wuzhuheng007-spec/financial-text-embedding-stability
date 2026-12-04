@@ -343,3 +343,46 @@ def test_fill_posts_never_change_the_noise_filter_of_s1_weeks(tmp_path, monkeypa
     both = {r["week"]: r for r in stage(argparse.Namespace(**base, fill_plan=tmp_path / "fill.json", fill_snapshot=tmp_path / "wf", fill_labels=None))[0]}
     assert alone["2026-11-16"] == {**both["2026-11-16"]} and both["2026-11-16"]["bear"] == 1 and both["2026-11-16"]["filtered_posts"] == 0
     assert both["2026-11-09"]["fill_hours"] == 3
+
+
+def _real_sized():
+    """The 104-week final table with real-sized counts and likes: compact it is well under the bound, but indented and
+    written in Windows text mode (CRLF) it goes over it, which is what refused the 2026-11-29 final table."""
+    p = _with_filter()
+    for r in p["months"] + p["weeks"]:
+        r.update(bull_likes=123456 * r["bull"], bear_likes=98765 * r["bear"], filtered_posts=12)
+    return p
+
+
+def test_indented_crlf_table_goes_over_the_bound_and_is_refused(tmp_path):
+    from scripts.x_stance_v1.bear_history import MAX_SIDECAR_BYTES
+    p = _real_sized()
+    old = json.dumps(p, indent=2).replace("\n", "\r\n").encode()                    # the old writer's bytes on Windows
+    assert len(old) > MAX_SIDECAR_BYTES
+    f = tmp_path / "qqq_bear_history.json"
+    f.write_bytes(old)
+    assert read(f) is None                                                           # the reader keeps its bound
+
+
+def test_publish_writes_compact_lf_bytes_the_reader_accepts(tmp_path):
+    from scripts.x_stance_v1.bear_history import MAX_SIDECAR_BYTES, publish_json
+    p = _real_sized()
+    f = tmp_path / "qqq_bear_history.json"
+    n = publish_json(p, f)
+    data = f.read_bytes()
+    assert n == len(data) <= MAX_SIDECAR_BYTES and b"\r" not in data and b"\n" not in data
+    d = read(f)
+    assert d is not None and len(d["weeks"]) == 104
+    assert [w["bear"] for w in d["weeks"]] == [w["bear"] for w in p["weeks"]]
+    assert json.loads(data) == p                                                     # same content, only the layout changed
+
+
+def test_publish_refuses_an_oversized_table_and_keeps_the_old_file(tmp_path):
+    from scripts.x_stance_v1.bear_history import SidecarTooLarge, publish_json
+    f = tmp_path / "qqq_bear_history.json"
+    f.write_bytes(b"old")
+    big = _real_sized()
+    big["displayCloses"] = {f"2026-{m:02d}-{d:02d}x{i}": 600.0 + i for i in range(40) for m in range(1, 13) for d in range(1, 29)}
+    with pytest.raises(SidecarTooLarge):
+        publish_json(big, f)
+    assert f.read_bytes() == b"old" and [x.name for x in tmp_path.iterdir()] == ["qqq_bear_history.json"]

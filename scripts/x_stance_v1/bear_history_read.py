@@ -3,7 +3,7 @@ import json
 import math
 from datetime import date, timedelta
 
-from .bear_history import WEEK_REASONS, months, weeks
+from .bear_history import MAX_SIDECAR_BYTES, WEEK_REASONS, months, weeks
 
 
 def _price(value):
@@ -35,7 +35,7 @@ def _final_extra(r, counts, method):
 
 def read(path):
     try:
-        if path.stat().st_size > 100_000:
+        if path.stat().st_size > MAX_SIDECAR_BYTES:
             return None
         blob = json.loads(path.read_bytes())
         end = date.fromisoformat(blob["asOf"])
@@ -116,7 +116,7 @@ def read_stage(path):
     and a share, or a reason and no share; a staged week is FULL only when every post that needs a label has one."""
     from .bear_history import STAGE_METHOD, STAGE_REASONS
     try:
-        if path.stat().st_size > 100_000:
+        if path.stat().st_size > MAX_SIDECAR_BYTES:
             return None
         blob = json.loads(path.read_bytes())
         end = date.fromisoformat(blob["asOf"])
