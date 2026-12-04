@@ -214,3 +214,9 @@ def test_moving_block_ci_keeps_days_whole_and_is_reproducible():
     a = M.moving_block_ci(x, 5, 200, 3)
     b = M.moving_block_ci(x, 5, 200, 3)
     assert a == b and a[1] <= a[0] <= a[2]
+
+
+def test_month_blocks_cover_the_range():
+    s = E.month_starts(date(2026, 8, 1), date(2026, 11, 20))
+    assert [d.isoformat() for d in s] == ["2026-08-01", "2026-09-01", "2026-10-01", "2026-11-01"]
+    assert E.month_starts(date(2025, 12, 1), date(2026, 1, 5))[-1] == date(2026, 1, 1)

@@ -28,6 +28,14 @@ def quarter_starts(first: date, last: date):
             y, q = y + 1, 0
 
 
+def month_starts(first: date, last: date):
+    out, y, m = [], first.year, first.month
+    while date(y, m, 1) <= last:
+        out.append(date(y, m, 1))
+        y, m = (y + 1, 1) if m == 12 else (y, m + 1)
+    return out
+
+
 def purge_before(rows, first_test: str):
     """Training rows whose label window ends before the first test day (label_matures_date < first_test)."""
     return [r for r in rows if r["label_matures_date"] < first_test]
@@ -53,10 +61,10 @@ def fit_group(blocks, train, test, ctx, grid, val_frac=0.2):
     return M.ridge_predict(m, M.standardize(Xtr, Xte)), alpha
 
 
-def walk_forward(rows, ctx, cfg, first_test: date, groups=GROUPS):
+def walk_forward(rows, ctx, cfg, first_test: date, groups=GROUPS, blocks="quarter"):
     rows = sorted(eligible(rows), key=lambda r: (r["date"], r["ticker"]))
     last = date.fromisoformat(rows[-1]["date"])
-    starts = quarter_starts(first_test, last)
+    starts = (month_starts if blocks == "month" else quarter_starts)(first_test, last)
     grid = cfg["model"]["alpha_grid"]
     preds = {g: {} for g in groups}
     folds = []

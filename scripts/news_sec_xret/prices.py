@@ -87,9 +87,10 @@ def main(argv=None) -> int:
     ap.add_argument("--segments", nargs="+", required=True, help="CRSP daily CSVs in date order; the 2025 one resolves PERMNOs")
     ap.add_argument("--resolve-from", required=True)
     ap.add_argument("--private", required=True)
+    ap.add_argument("--extra", nargs="*", default=[], help="extra tickers, e.g. QQQ for the benchmark sensitivity")
     a = ap.parse_args(argv)
     cfg = json.loads(Path(a.config).read_text(encoding="utf-8"))
-    tickers = [c["ticker"] for c in cfg["companies"]] + [cfg["benchmark"]["ticker"]]
+    tickers = [c["ticker"] for c in cfg["companies"]] + [cfg["benchmark"]["ticker"]] + list(a.extra)
     perm = resolve_permnos(Path(a.resolve_from), tickers)
     priv = Path(a.private)
     rec = extract([Path(s) for s in a.segments], perm, priv / "crsp_pilot_daily.csv")
