@@ -1,0 +1,40 @@
+{
+ "protocol": "qqq-x-weekly-oos-v1",
+ "frozen": "2026-12-05 Beijing, written before any weekly forward return was computed in this run. All dates are EXPLORATORY: the weekly bearish share has been shown next to QQQ prices on the page since 2026-12-01, and the 10-year S1 signal days were already scored once (INTERIM, 2026-12-04).",
+ "inputs": {
+  "week_table": "local_only/qqq_week_rebuild_20261205/qqq_bear_history.json (sha256 cee1593eeca4b3f46705ae025bc39cd9af8d62a743dd69a7754b538e57e24893; FINAL S1 labels sha256 60d9de9f65a4940d6cbf82bd39021b038d8d4e2401d9f15d6e35d47434562008)",
+  "qqq_daily": "local_only/news_sec_xret_20261204/oc_full/US.QQQ.csv (moomoo day bars, autype 0)",
+  "spy_daily": "local_only/news_sec_xret_20261204/oc_full/US.SPY.csv (same export, same autype)",
+  "price_basis": "both unadjusted price returns from the same vendor export; neither split in 2019-11..2026-12; dividends are NOT included (QQQ and SPY both pay quarterly), so relative returns carry the dividend-yield gap on ex-dividend days"
+ },
+ "signal": {
+  "week": "Monday-Sunday week of the final table (S1 sample days in that week only, 1-3 sampled days, not the whole week of X)",
+  "bear_share_all": "S / (B + S + N): the web page's share; the main weekly signal here",
+  "bear_share_dir": "S / (B + S): the ten-year study's frozen direction share; reported apart, never joined with bear_share_all",
+  "change_pp": "bear_share_all(week) - bear_share_all(the calendar week right before), in percentage points; empty when either week is not sampled, has no eligible author or the earlier week is missing; never across a gap",
+  "rose": "change_pp > 0",
+  "formed": "end of the week's Sunday (US Eastern); entry at the open of the first trading day after it"
+ },
+ "target": {
+  "horizon_trading_days": 10,
+  "qqq_raw": "r_Q = close[entry + 9] / open[entry] - 1 (10 trading days, entry day counted); down when r_Q < -0.1 %, up when > +0.1 %, else flat (forecast-v1 band)",
+  "qqq_vs_spy_main": "residual = r_Q - beta * r_S over the same open-to-close window; weaker (the event) when residual < -0.1 %, stronger when > +0.1 %, else flat",
+  "beta": "OLS slope of QQQ on SPY daily close-to-close returns over the 252 trading days ending on the last trading day on or before the week's Sunday (at least 120 days)",
+  "maturity": "a week counts only when its exit close exists in the price file"
+ },
+ "models": {
+  "event": "the down event of each target (QQQ raw down; QQQ weaker than beta * SPY)",
+  "M1_base": "frequency of the event in the training rows",
+  "M2_price": "L2 logistic (0.5 * |w|^2 on standardised slopes, intercept free, Newton to grad < 1e-10) on price features known at formation: QQQ 20-day return, QQQ 20-day realised volatility, QQQ close / 63-day max close - 1, QQQ minus beta * SPY 20-day return",
+  "M3_price_sentiment": "M2 features + bear_share_all + change_pp",
+  "training": "expanding: for test week k, every earlier week with a share, a change and a matured outcome whose exit date is before week k's entry (purges overlapping outcomes); standardisation from the training rows only",
+  "min_training_rows": 15,
+  "same_dates": "M1, M2, M3 are scored on exactly the same test weeks (weeks with a change, a matured outcome and at least 15 training rows)"
+ },
+ "evaluation": {
+  "metric": "Brier score of the event probability; paired difference M3 - M2 and M2 - M1 (negative = better)",
+  "interval": "moving-block bootstrap over calendar weeks of the test span, blocks of 4 calendar weeks (>= 20 trading days, covering the 10-day overlap), circular, 2000 draws, seed 20261128; a draw keeps the test weeks inside its blocks",
+  "descriptive": "all adjacent-week pairs: event counts / n for rose vs not rose, Wilson 95 % and block-bootstrap 95 % for the difference",
+  "too_few": "fewer than 30 test weeks: report counts and intervals and say whether a gain can be judged; no claim of predictive gain"
+ }
+}
