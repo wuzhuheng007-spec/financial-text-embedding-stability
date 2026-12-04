@@ -1,0 +1,61 @@
+{
+ "protocol": "qqq-x-10y-surprise-v1",
+ "run_at_utc": "2026-12-04T19:41:22Z",
+ "code_commit": "fa55cf284f77c3295e33d8429578b3bba7dd8e27",
+ "labels_state": "FINAL",
+ "inputs_sha256": {
+  "plan": "59e3b9770faa5f80abcbbff0125a363046bf50826f4abc59735f5971d0a36d0b",
+  "labels": "60d9de9f65a4940d6cbf82bd39021b038d8d4e2401d9f15d6e35d47434562008",
+  "regimes": "2aeeac218b32a66729467767aa73b98a2104d26d5ee54b07d3bbbeddb09d0a10",
+  "ledger": "0df5bad2af5f6fdb954c68f67e8133a6b3c8ff6f10afc5eecad01ee5a9e60a92"
+ },
+ "signal_days": 790,
+ "status": {
+  "MEETS_10": 548,
+  "BELOW_10_OBSERVED": 238,
+  "PROVISIONAL_10": 4
+ },
+ "tiers": {
+  "FORMAL": {
+   "eligible_days": 548,
+   "dropped": {
+    "no_price_day": 3,
+    "no_outcome": 7,
+    "no_momentum": 4,
+    "short_history": 16
+   },
+   "rows": 518,
+   "by_split": {
+    "DEV": 213,
+    "VAL": 121,
+    "TEST": 184
+   },
+   "model_sha256": "45466c4e21991ce523d5795dc8e40565b69bd230597332918cf7c95fd8d2fe60"
+  },
+  "COVER80": {
+   "eligible_days": 548,
+   "dropped": {
+    "no_price_day": 3,
+    "no_outcome": 7,
+    "no_momentum": 4,
+    "short_history": 16
+   },
+   "rows": 518,
+   "by_split": {
+    "DEV": 213,
+    "VAL": 121,
+    "TEST": 184
+   },
+   "model_sha256": "45466c4e21991ce523d5795dc8e40565b69bd230597332918cf7c95fd8d2fe60"
+  }
+ },
+ "blind_review": {
+  "sheets_filled": [],
+  "mode": "NOT_REVIEWED",
+  "rows": 192,
+  "human_final": 0,
+  "human_bearish": 0,
+  "model_on_human_bearish": {},
+  "model_bearish_on_human_bearish": 0
+ }
+}
