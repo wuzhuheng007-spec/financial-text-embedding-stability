@@ -918,7 +918,6 @@ _MACRO_CHANNELS = {"economics", "economic data", "macro economic events", "feder
 _ETF_WATCH = {"TQQQ", "QQQ", "SOXX", "SPY"}
 
 
-@login_required
 NEWS_ERROR_LABELS = {                              # collector states that stop collection until a person acts
     "FORBIDDEN": "新闻源拒绝访问（403），采集已暂停，需检查授权或订阅",
     "AUTH_FAILED": "新闻源认证失败（401），采集已暂停，需检查密钥",
@@ -926,6 +925,7 @@ NEWS_ERROR_LABELS = {                              # collector states that stop 
 }
 
 
+@login_required
 def news_json(request):
     if not settings.PERSONAL_MODE or request.user.username != settings.PERSONAL_FEED_OWNER_USERNAME:
         raise Http404("News unavailable")
