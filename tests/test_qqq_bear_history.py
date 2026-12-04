@@ -315,3 +315,31 @@ def test_stage_builder_adds_fill_weeks_and_refilled_hours(tmp_path, monkeypatch)
     assert (w04["incomplete_hours"], w04["reason"], w04["posts"]) == (1, "NOT_COLLECTED", 0)                   # one part failed: the hour stays missing
     args.fill_labels = None
     assert {r["week"]: r for r in stage(args)[0]}["2026-11-09"]["reason"] == "CLASSIFICATION_PENDING"
+
+
+def test_fill_posts_never_change_the_noise_filter_of_s1_weeks(tmp_path, monkeypatch):
+    """Copies of an S1 post's template in the fill (other days, other accounts) must not flag the S1 post."""
+    import argparse
+    import hashlib
+    from scripts.x_stance_v1.bear_history import stage
+    pages = _fake_research(tmp_path, monkeypatch)
+    u = lambda uid, day, hh: dict(unit_id=uid, slice_id=f"{day}:{hh}", month=day[:7], day=day, query_id="Q_BARE", since_time=0, until_time=1)
+    text = "qqq calls are printing money today folks"
+    s1 = [u("s1:2026-11-18:10:Q_BARE", "2026-11-18", 10)]
+    fill = [u(f"wf:2026-11-{d:02d}:10:Q_BARE", f"2026-11-{d:02d}", 10) for d in (10, 11, 12)]
+    pages["s1:2026-11-18:10:Q_BARE"] = [("p0", "a0", text)]
+    for i, x in enumerate(fill):
+        pages[x["unit_id"]] = [(f"f{i}", f"b{i}", text)]
+    (tmp_path / "plan.json").write_text(json.dumps(s1)); (tmp_path / "fill.json").write_text(json.dumps(fill))
+    _ledger(tmp_path / "s1", {"s1:2026-11-18:10:Q_BARE": "COMPLETE"})
+    _ledger(tmp_path / "wf", {x["unit_id"]: "COMPLETE" for x in fill})
+    ident = "1" * 64
+    labels = tmp_path / "s1" / "labels.jsonl"
+    labels.write_text(json.dumps(dict(post_id="p0", inference_identity=ident, text_hash="h-" + text, label_class="bearish")) + "\n")
+    (tmp_path / "s1" / "progress_receipt.json").write_text(json.dumps(dict(status="PARTIAL_NOT_FINAL",
+                                                           labels_sha256=hashlib.sha256(labels.read_bytes()).hexdigest())))
+    base = dict(research=tmp_path, plan=tmp_path / "plan.json", snapshot=tmp_path / "s1", labels=labels, identity=ident, as_of="2026-11-29")
+    alone = {r["week"]: r for r in stage(argparse.Namespace(**base, fill_plan=None, fill_snapshot=None, fill_labels=None))[0]}
+    both = {r["week"]: r for r in stage(argparse.Namespace(**base, fill_plan=tmp_path / "fill.json", fill_snapshot=tmp_path / "wf", fill_labels=None))[0]}
+    assert alone["2026-11-16"] == {**both["2026-11-16"]} and both["2026-11-16"]["bear"] == 1 and both["2026-11-16"]["filtered_posts"] == 0
+    assert both["2026-11-09"]["fill_hours"] == 3

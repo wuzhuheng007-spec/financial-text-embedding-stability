@@ -375,12 +375,16 @@ def stage(args):
             else:
                 vote = {"bullish": "bull", "bearish": "bear", "neutral": "neutral"}.get(label["label_class"], "unknown")
             entries.append((w, str(author), pid, vote, norm["author_text"], unit["day"],
-                            bool(label) and label["label_class"] == "failure"))
-    flags = post_filter.flag({pid: (text, author, day) for _, author, pid, _, text, day, _ in entries})
+                            bool(label) and label["label_class"] == "failure", is_fill))
+    # S1 posts are filtered against S1 posts only, so the fill never changes an S1 week; fill posts against both
+    flags = post_filter.flag({pid: (text, author, day) for _, author, pid, _, text, day, _, f in entries if not f})
+    if fill:
+        both = post_filter.flag({pid: (text, author, day) for _, author, pid, _, text, day, _, _ in entries})
+        flags.update({e[2]: both[e[2]] for e in entries if e[7]})
     votes = defaultdict(lambda: defaultdict(dict))
     stats = {w: Counter() for w in keys}
     seen = set()
-    for w, author, pid, vote, text, day, failed in entries:
+    for w, author, pid, vote, text, day, failed, _ in entries:
         if (w, pid) in seen:                           # the same post returned by two hours of one week counts once
             continue
         seen.add((w, pid))
