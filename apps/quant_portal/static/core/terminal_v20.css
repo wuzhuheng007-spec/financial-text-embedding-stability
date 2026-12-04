@@ -237,6 +237,7 @@ details>summary{cursor:pointer;list-style:none}details>summary::-webkit-details-
 .nv-sym{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--text-2)}
 .nv-sym select{height:30px}
 #nv-state:not(:empty){margin-bottom:10px}
+.nv-state{flex-wrap:wrap;row-gap:6px}.nv-state>span:first-child{flex:1 1 240px;min-width:0}.nv-state>.num{white-space:nowrap}
 .nv-body{display:grid;grid-template-columns:minmax(300px,420px) minmax(0,1fr);gap:12px;align-items:start}
 .nv-col{padding:4px;position:relative}
 .nv-col:has(.nv-empty:empty):not(:has(.nv-item)){display:none}
