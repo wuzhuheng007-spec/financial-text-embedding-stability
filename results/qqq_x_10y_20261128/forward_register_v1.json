@@ -1,0 +1,422 @@
+{
+ "schema": "qqq-x-forward-register-v1",
+ "labels_as_of": "2026-11-29",
+ "last_price_day_read": "2026-12-03",
+ "weekly_h": 10,
+ "weekly": [
+  {
+   "week": "2026-11-30",
+   "posts_from": "2026-11-30",
+   "posts_to": "2026-12-06",
+   "entry": "2026-12-07",
+   "exit": "2026-12-18",
+   "pair_with_previous": false
+  },
+  {
+   "week": "2026-12-07",
+   "posts_from": "2026-12-07",
+   "posts_to": "2026-12-13",
+   "entry": "2026-12-14",
+   "exit": "2026-12-28",
+   "pair_with_previous": true
+  },
+  {
+   "week": "2026-12-14",
+   "posts_from": "2026-12-14",
+   "posts_to": "2026-12-20",
+   "entry": "2026-12-21",
+   "exit": "2027-01-05",
+   "pair_with_previous": true
+  },
+  {
+   "week": "2026-12-21",
+   "posts_from": "2026-12-21",
+   "posts_to": "2026-12-27",
+   "entry": "2026-12-28",
+   "exit": "2027-01-11",
+   "pair_with_previous": true
+  },
+  {
+   "week": "2026-12-28",
+   "posts_from": "2026-12-28",
+   "posts_to": "2027-01-03",
+   "entry": "2027-01-04",
+   "exit": "2027-01-15",
+   "pair_with_previous": true
+  },
+  {
+   "week": "2027-01-04",
+   "posts_from": "2027-01-04",
+   "posts_to": "2027-01-10",
+   "entry": "2027-01-11",
+   "exit": "2027-01-25",
+   "pair_with_previous": true
+  },
+  {
+   "week": "2027-01-11",
+   "posts_from": "2027-01-11",
+   "posts_to": "2027-01-17",
+   "entry": "2027-01-19",
+   "exit": "2027-02-01",
+   "pair_with_previous": true
+  },
+  {
+   "week": "2027-01-18",
+   "posts_from": "2027-01-18",
+   "posts_to": "2027-01-24",
+   "entry": "2027-01-25",
+   "exit": "2027-02-05",
+   "pair_with_previous": true
+  },
+  {
+   "week": "2027-01-25",
+   "posts_from": "2027-01-25",
+   "posts_to": "2027-01-31",
+   "entry": "2027-02-01",
+   "exit": "2027-02-12",
+   "pair_with_previous": true
+  },
+  {
+   "week": "2027-02-01",
+   "posts_from": "2027-02-01",
+   "posts_to": "2027-02-07",
+   "entry": "2027-02-08",
+   "exit": "2027-02-22",
+   "pair_with_previous": true
+  },
+  {
+   "week": "2027-02-08",
+   "posts_from": "2027-02-08",
+   "posts_to": "2027-02-14",
+   "entry": "2027-02-16",
+   "exit": "2027-03-01",
+   "pair_with_previous": true
+  },
+  {
+   "week": "2027-02-15",
+   "posts_from": "2027-02-15",
+   "posts_to": "2027-02-21",
+   "entry": "2027-02-22",
+   "exit": "2027-03-05",
+   "pair_with_previous": true
+  },
+  {
+   "week": "2027-02-22",
+   "posts_from": "2027-02-22",
+   "posts_to": "2027-02-28",
+   "entry": "2027-03-01",
+   "exit": "2027-03-12",
+   "pair_with_previous": true
+  }
+ ],
+ "adjacent_pairs": 12,
+ "daily": [
+  {
+   "signal_day": "2026-12-04",
+   "entry_open": "2026-12-07",
+   "exit_close": "2026-12-18"
+  },
+  {
+   "signal_day": "2026-12-07",
+   "entry_open": "2026-12-08",
+   "exit_close": "2026-12-21"
+  },
+  {
+   "signal_day": "2026-12-08",
+   "entry_open": "2026-12-09",
+   "exit_close": "2026-12-22"
+  },
+  {
+   "signal_day": "2026-12-09",
+   "entry_open": "2026-12-10",
+   "exit_close": "2026-12-23"
+  },
+  {
+   "signal_day": "2026-12-10",
+   "entry_open": "2026-12-11",
+   "exit_close": "2026-12-24"
+  },
+  {
+   "signal_day": "2026-12-11",
+   "entry_open": "2026-12-14",
+   "exit_close": "2026-12-28"
+  },
+  {
+   "signal_day": "2026-12-14",
+   "entry_open": "2026-12-15",
+   "exit_close": "2026-12-29"
+  },
+  {
+   "signal_day": "2026-12-15",
+   "entry_open": "2026-12-16",
+   "exit_close": "2026-12-30"
+  },
+  {
+   "signal_day": "2026-12-16",
+   "entry_open": "2026-12-17",
+   "exit_close": "2026-12-31"
+  },
+  {
+   "signal_day": "2026-12-17",
+   "entry_open": "2026-12-18",
+   "exit_close": "2027-01-04"
+  },
+  {
+   "signal_day": "2026-12-18",
+   "entry_open": "2026-12-21",
+   "exit_close": "2027-01-05"
+  },
+  {
+   "signal_day": "2026-12-21",
+   "entry_open": "2026-12-22",
+   "exit_close": "2027-01-06"
+  },
+  {
+   "signal_day": "2026-12-22",
+   "entry_open": "2026-12-23",
+   "exit_close": "2027-01-07"
+  },
+  {
+   "signal_day": "2026-12-23",
+   "entry_open": "2026-12-24",
+   "exit_close": "2027-01-08"
+  },
+  {
+   "signal_day": "2026-12-24",
+   "entry_open": "2026-12-28",
+   "exit_close": "2027-01-11"
+  },
+  {
+   "signal_day": "2026-12-28",
+   "entry_open": "2026-12-29",
+   "exit_close": "2027-01-12"
+  },
+  {
+   "signal_day": "2026-12-29",
+   "entry_open": "2026-12-30",
+   "exit_close": "2027-01-13"
+  },
+  {
+   "signal_day": "2026-12-30",
+   "entry_open": "2026-12-31",
+   "exit_close": "2027-01-14"
+  },
+  {
+   "signal_day": "2026-12-31",
+   "entry_open": "2027-01-04",
+   "exit_close": "2027-01-15"
+  },
+  {
+   "signal_day": "2027-01-04",
+   "entry_open": "2027-01-05",
+   "exit_close": "2027-01-19"
+  },
+  {
+   "signal_day": "2027-01-05",
+   "entry_open": "2027-01-06",
+   "exit_close": "2027-01-20"
+  },
+  {
+   "signal_day": "2027-01-06",
+   "entry_open": "2027-01-07",
+   "exit_close": "2027-01-21"
+  },
+  {
+   "signal_day": "2027-01-07",
+   "entry_open": "2027-01-08",
+   "exit_close": "2027-01-22"
+  },
+  {
+   "signal_day": "2027-01-08",
+   "entry_open": "2027-01-11",
+   "exit_close": "2027-01-25"
+  },
+  {
+   "signal_day": "2027-01-11",
+   "entry_open": "2027-01-12",
+   "exit_close": "2027-01-26"
+  },
+  {
+   "signal_day": "2027-01-12",
+   "entry_open": "2027-01-13",
+   "exit_close": "2027-01-27"
+  },
+  {
+   "signal_day": "2027-01-13",
+   "entry_open": "2027-01-14",
+   "exit_close": "2027-01-28"
+  },
+  {
+   "signal_day": "2027-01-14",
+   "entry_open": "2027-01-15",
+   "exit_close": "2027-01-29"
+  },
+  {
+   "signal_day": "2027-01-15",
+   "entry_open": "2027-01-19",
+   "exit_close": "2027-02-01"
+  },
+  {
+   "signal_day": "2027-01-19",
+   "entry_open": "2027-01-20",
+   "exit_close": "2027-02-02"
+  },
+  {
+   "signal_day": "2027-01-20",
+   "entry_open": "2027-01-21",
+   "exit_close": "2027-02-03"
+  },
+  {
+   "signal_day": "2027-01-21",
+   "entry_open": "2027-01-22",
+   "exit_close": "2027-02-04"
+  },
+  {
+   "signal_day": "2027-01-22",
+   "entry_open": "2027-01-25",
+   "exit_close": "2027-02-05"
+  },
+  {
+   "signal_day": "2027-01-25",
+   "entry_open": "2027-01-26",
+   "exit_close": "2027-02-08"
+  },
+  {
+   "signal_day": "2027-01-26",
+   "entry_open": "2027-01-27",
+   "exit_close": "2027-02-09"
+  },
+  {
+   "signal_day": "2027-01-27",
+   "entry_open": "2027-01-28",
+   "exit_close": "2027-02-10"
+  },
+  {
+   "signal_day": "2027-01-28",
+   "entry_open": "2027-01-29",
+   "exit_close": "2027-02-11"
+  },
+  {
+   "signal_day": "2027-01-29",
+   "entry_open": "2027-02-01",
+   "exit_close": "2027-02-12"
+  },
+  {
+   "signal_day": "2027-02-01",
+   "entry_open": "2027-02-02",
+   "exit_close": "2027-02-16"
+  },
+  {
+   "signal_day": "2027-02-02",
+   "entry_open": "2027-02-03",
+   "exit_close": "2027-02-17"
+  },
+  {
+   "signal_day": "2027-02-03",
+   "entry_open": "2027-02-04",
+   "exit_close": "2027-02-18"
+  },
+  {
+   "signal_day": "2027-02-04",
+   "entry_open": "2027-02-05",
+   "exit_close": "2027-02-19"
+  },
+  {
+   "signal_day": "2027-02-05",
+   "entry_open": "2027-02-08",
+   "exit_close": "2027-02-22"
+  },
+  {
+   "signal_day": "2027-02-08",
+   "entry_open": "2027-02-09",
+   "exit_close": "2027-02-23"
+  },
+  {
+   "signal_day": "2027-02-09",
+   "entry_open": "2027-02-10",
+   "exit_close": "2027-02-24"
+  },
+  {
+   "signal_day": "2027-02-10",
+   "entry_open": "2027-02-11",
+   "exit_close": "2027-02-25"
+  },
+  {
+   "signal_day": "2027-02-11",
+   "entry_open": "2027-02-12",
+   "exit_close": "2027-02-26"
+  },
+  {
+   "signal_day": "2027-02-12",
+   "entry_open": "2027-02-16",
+   "exit_close": "2027-03-01"
+  },
+  {
+   "signal_day": "2027-02-16",
+   "entry_open": "2027-02-17",
+   "exit_close": "2027-03-02"
+  },
+  {
+   "signal_day": "2027-02-17",
+   "entry_open": "2027-02-18",
+   "exit_close": "2027-03-03"
+  },
+  {
+   "signal_day": "2027-02-18",
+   "entry_open": "2027-02-19",
+   "exit_close": "2027-03-04"
+  },
+  {
+   "signal_day": "2027-02-19",
+   "entry_open": "2027-02-22",
+   "exit_close": "2027-03-05"
+  },
+  {
+   "signal_day": "2027-02-22",
+   "entry_open": "2027-02-23",
+   "exit_close": "2027-03-08"
+  },
+  {
+   "signal_day": "2027-02-23",
+   "entry_open": "2027-02-24",
+   "exit_close": "2027-03-09"
+  },
+  {
+   "signal_day": "2027-02-24",
+   "entry_open": "2027-02-25",
+   "exit_close": "2027-03-10"
+  },
+  {
+   "signal_day": "2027-02-25",
+   "entry_open": "2027-02-26",
+   "exit_close": "2027-03-11"
+  },
+  {
+   "signal_day": "2027-02-26",
+   "entry_open": "2027-03-01",
+   "exit_close": "2027-03-12"
+  },
+  {
+   "signal_day": "2027-03-01",
+   "entry_open": "2027-03-02",
+   "exit_close": "2027-03-15"
+  },
+  {
+   "signal_day": "2027-03-02",
+   "entry_open": "2027-03-03",
+   "exit_close": "2027-03-16"
+  },
+  {
+   "signal_day": "2027-03-03",
+   "entry_open": "2027-03-04",
+   "exit_close": "2027-03-17"
+  }
+ ],
+ "holidays_in_window": [
+  "2026-12-25",
+  "2027-01-01",
+  "2027-01-18",
+  "2027-02-15"
+ ],
+ "rule": "A registered date counts only if the label scheme and the weekly / daily rules were frozen (commit + hash) before its posts were classified, and nobody computed its share, change or return before the freeze; dates failing either are dropped, never replaced."
+}
