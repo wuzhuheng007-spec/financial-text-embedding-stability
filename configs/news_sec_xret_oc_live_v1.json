@@ -1,0 +1,27 @@
+{
+ "schema": "news_sec_xret_pilot_v1",
+ "variant": "oc_live_v1",
+ "frozen_before_any_label_or_result": true,
+ "status": "PILOT_SETTINGS_PENDING_ADVISOR_CONFIRMATION",
+ "why": "Second pilot on the only inputs that carry an opening price and overlap the live news window: the moomoo daily export already on the server (2025-11-17 to 2026-11-23, unadjusted regular-session bars, display export; research rights unconfirmed). Same rules as news_sec_xret_pilot_v1 except where stated here.",
+ "companies": [
+  {"ticker": "NVDA", "cik": "0001045810"},
+  {"ticker": "MU", "cik": "0000723125"}
+ ],
+ "benchmark": {"ticker": "SPY", "status": "PILOT_PENDING_ADVISOR"},
+ "identity": {"company_key": "cik + vendor ticker (no PERMNO in this source)", "ticker_aliases": {}},
+ "targets": {
+  "primary_frozen": {"name": "XRET_OC_1D", "definition": "open-to-close return of company on t+1 minus beta_t * open-to-close return of SPY on t+1", "status_on_current_inputs": "COMPUTED"},
+  "pilot_run": {"name": "XRET_OC_1D"},
+  "adjustment_basis": "unadjusted bars; an open-to-close return lies inside one session, so splits and distributions (which act at the open) do not enter it. Rows with research_eligible=0 are dropped",
+  "future_spy_use": "SPY open-to-close on t+1 only for the label"
+ },
+ "beta": {"window_trading_days": 252, "min_observations": 126, "last_return_used": "t-1",
+          "estimator": "OLS with intercept of company open-to-close on SPY open-to-close (same return type as the target)", "status": "PILOT_PENDING_ADVISOR"},
+ "features": {"price": "same six as v1, computed from open-to-close returns", "sec": {"k": 2}, "news": {"k": 2}},
+ "model": {"alpha_grid": [0.1, 1, 10, 100, 1000, 10000, 100000]},
+ "evaluation": {"scheme": "expanding window, monthly test blocks from 2026-08-01 (the series is one year long)",
+                "cross_section_rank": {"min_companies_per_day": 20}, "interval": "moving-block bootstrap over whole days, block 21, 2000 draws, seed 20261204"},
+ "sec": {"forms": ["10-K", "10-Q"], "accepted_from": "2024-06-01", "accepted_to": "2026-11-23", "min_interval_seconds": 0.25},
+ "prices": {"source": "moomoo Web API history-kline export on the server (/srv/quant/market_display/export_20261124), read-only copy", "window_end": "2026-11-23"}
+}
